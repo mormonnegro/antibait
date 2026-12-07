@@ -1,0 +1,145 @@
+// Carga la extensión, llena IndexedDB con ~600 tweets simulados de 10 días y saca capturas del panel.
+// Uso: npm run build && node test/dashboard.mjs   (capturas en /tmp/antibait-panel-*.png)
+import { rmSync } from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { DATA } from './fixtures/tweets-es.mjs';
+
+const DIST = path.resolve('dist');
+const PROFILE = '/tmp/antibait-panel-profile';
+rmSync(PROFILE, { recursive: true, force: true });
+
+// ---------- datos simulados (deterministas)
+let seed = 7;
+const rnd = () => ((seed = (seed * 1664525 + 1013904223) % 2 ** 32) / 2 ** 32);
+const pick = (xs) => xs[Math.floor(rnd() * xs.length)];
+const NOW = Date.now();
+const DAY = 864e5;
+const ACCOUNTS = [
+  ['indignado_ok', 0.75, 'politica'], ['la_posta_real', 0.6, 'politica'], ['hincha_furioso', 0.55, 'deportes'],
+  ['opinologo', 0.4, 'sociedad'], ['economia_ya', 0.25, 'economia'], ['techbro_ar', 0.3, 'tecnologia'],
+  ['chef_polemico', 0.35, 'cultura'], ['noticias_ar', 0.03, 'politica'], ['devs_ar', 0.02, 'tecnologia'],
+  ['futbol_data', 0.05, 'deportes'], ['recetas_faciles', 0.01, 'cultura'], ['mundo_hoy', 0.08, 'internacional'],
+  ['amiga_ana', 0.02, 'personal'], ['meme_central', 0.1, 'personal'], ['clima_ba', 0, 'otro'], ['fintech_news', 0.06, 'economia'],
+];
+const REPOSTERS = ['santi', 'juli_m', 'caro_dev'];
+const TARGETS = { politica: 'grupo_politico', deportes: 'fans', sociedad: 'identidad', economia: 'instituciones', tecnologia: 'fans', cultura: 'persona', internacional: 'grupo_politico', personal: 'persona', otro: 'otro' };
+const textsFor = (topic, rage) => {
+  const map = { politica: 'politica', deportes: 'futbol', tecnologia: 'tech', cultura: 'cocina' };
+  const set = DATA[map[topic] ?? pick(Object.keys(DATA))];
+  return pick(rage ? set.rage : set.calm);
+};
+const tweets = [];
+const examples = [];
+for (let i = 0; i < 620; i++) {
+  const [user, propensity, mainTopic] = pick(ACCOUNTS);
+  const topic = rnd() < 0.75 ? mainTopic : pick(Object.keys(TARGETS));
+  // más ragebait de noche
+  const day = Math.floor(rnd() * 10);
+  const hour = rnd() < 0.35 ? 21 + Math.floor(rnd() * 3) : 7 + Math.floor(rnd() * 14);
+  const ts = Math.min(NOW - 60e3, NOW - day * DAY - (new Date(NOW).getHours() - hour) * 3600e3 - Math.floor(rnd() * 3600e3));
+  const rage = rnd() < propensity * (hour >= 21 ? 1.4 : 1);
+  const dom = pick(['anger', 'anger', 'contempt', 'contempt', 'badFaith', 'bait']);
+  const jev = rage
+    ? { anger: 0.7 + rnd() * 0.25, contempt: 0.5 + rnd() * 0.4, badFaith: 0.4 + rnd() * 0.5, bait: 0.4 + rnd() * 0.5, topic, target: TARGETS[topic] }
+    : { anger: rnd() * 0.2, contempt: rnd() * 0.1, badFaith: rnd() * 0.1, bait: rnd() * 0.2, topic, target: 'nadie' };
+  if (rage) jev[dom] = 0.97;
+  const likes = Math.floor(rnd() * (rage ? 300 : 800));
+  const replies = Math.floor(likes * (rage ? 0.6 + rnd() * 1.2 : 0.02 + rnd() * 0.15));
+  const id = String(2130000000000000000n + BigInt(i));
+  const p = rage ? 0.66 + rnd() * 0.32 : rnd() * 0.5;
+  const hidden = p >= 0.65;
+  const where = rnd() < 0.7 ? 'inicio' : rnd() < 0.6 ? 'respuestas' : pick(['busqueda', 'perfil']);
+  tweets.push({
+    id, author: `@${user}`, text: textsFor(topic, rage), ts, lastSeen: ts + 1000, jev, jevSig: 'v2|jev-latest|', prior: p, p, hidden,
+    counted: true, countedHidden: hidden, engagement: { replies, reposts: Math.floor(likes * 0.1), likes, views: likes * 40 },
+    repostedBy: rnd() < 0.12 ? `@${pick(REPOSTERS)}` : '', where, revealed: hidden && rnd() < 0.08 ? 1 : 0,
+  });
+  if (rnd() < 0.06) examples.push({ id, text: tweets.at(-1).text, author: `@${user}`, label: rage ? 1 : 0, ts: ts + 5000, jev, emb: null });
+  if (hidden && !rage && rnd() < 0.5) examples.push({ id, text: tweets.at(-1).text, author: `@${user}`, label: 0, ts: ts + 5000, jev, emb: null });
+}
+
+// ---------- navegador
+const ctx = await chromium.launchPersistentContext(PROFILE, {
+  channel: 'chromium', headless: true, viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1,
+  args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
+});
+const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
+const extId = new URL(sw.url()).host;
+await sw.evaluate(() => chrome.storage.local.set({ stats: { tokens: 1_240_000, jevCalls: 2210, hidden: 0, classified: 0 } }));
+const page = await ctx.newPage();
+const errors = [];
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(`chrome-extension://${extId}/dashboard.html`);
+
+// Sembrar IndexedDB (mismo origen que la extensión) y estadísticas
+await page.evaluate(async ({ tweets, examples }) => {
+  const db = await new Promise((res, rej) => {
+    const r = indexedDB.open('antibait', 1);
+    r.onupgradeneeded = () => {
+      r.result.createObjectStore('examples', { keyPath: 'id' });
+      r.result.createObjectStore('tweets', { keyPath: 'id' }).createIndex('ts', 'ts');
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  await new Promise((res, rej) => {
+    const tx = db.transaction(['tweets', 'examples'], 'readwrite');
+    for (const t of tweets) tx.objectStore('tweets').put(t);
+    for (const e of examples) tx.objectStore('examples').put(e);
+    tx.oncomplete = res;
+    tx.onerror = () => rej(tx.error);
+  });
+  db.close();
+}, { tweets, examples });
+
+let failures = 0;
+const check = (ok, msg) => { console.log(`${ok ? '✔' : '✘'} ${msg}`); if (!ok) failures++; };
+
+for (const scheme of ['light', 'dark']) {
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.reload();
+  await page.waitForSelector('.hero-value');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `/tmp/antibait-panel-${scheme}.png`, fullPage: true });
+}
+
+const hero = await page.locator('.hero-value').innerText();
+check(/%/.test(hero), `número principal: ${hero}`);
+const sections = await page.locator('.card h2').allInnerTexts();
+check(sections.length >= 11, `secciones: ${sections.join(' · ')}`);
+const emptyCount = await page.locator('.card .empty').count();
+check(emptyCount === 0, `ninguna sección vacía con estos datos (${emptyCount})`);
+const firstAccount = await page.locator('.card.wide table tbody tr').first().innerText();
+check(/@indignado_ok|@la_posta_real|@hincha_furioso/.test(firstAccount), `cuenta #1: ${firstAccount.replace(/\s+/g, ' ')}`);
+check(/US\$ 0,05/.test(await page.locator('.tile').nth(4).innerText()), 'gasto en Jev: US$ 0,05 (1,24 M tokens)');
+const ratio = await page.locator('.ratio-hero .big').innerText();
+check(/×$/.test(ratio), `ratio: ${ratio}`);
+
+// tooltip en una columna
+const hit = page.locator('.cols .hit').nth(5);
+await hit.hover();
+await page.waitForTimeout(150);
+const tipText = await page.locator('#tip').innerText();
+check(/ragebait/.test(tipText), `tooltip: "${tipText.replace(/\n/g, ' | ')}"`);
+await page.screenshot({ path: '/tmp/antibait-panel-hover.png', clip: { x: 0, y: 0, width: 1280, height: 900 } });
+
+// cambiar período
+await page.locator('[data-period="hoy"]').click();
+await page.waitForTimeout(400);
+const heroHoy = await page.locator('.hero-text').innerText().catch(() => '');
+check(/hoy/.test(heroHoy) || (await page.locator('.card h2').first().innerText()) === 'Todavía no hay datos', `filtro "Hoy": ${heroHoy.slice(0, 80)}`);
+
+// ancho angosto
+await page.setViewportSize({ width: 420, height: 900 });
+await page.locator('[data-period="7d"]').click();
+await page.waitForTimeout(400);
+await page.screenshot({ path: '/tmp/antibait-panel-mobile.png', fullPage: true });
+const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+check(overflow <= 0, `sin scroll horizontal en 420px (${overflow}px de más)`);
+
+check(errors.length === 0, `sin errores en consola${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+await ctx.close();
+console.log(failures ? `✘ ${failures} fallas` : '✔ panel OK · capturas en /tmp/antibait-panel-*.png');
+process.exit(failures ? 1 : 0);

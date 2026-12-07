@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Antibait · Panel</title>
+    <link rel="stylesheet" href="dashboard.css" />
+  </head>
+  <body>
+    <div class="viz-root">
+      <header class="top">
+        <h1>🚫 Antibait <span>· Panel</span></h1>
+        <a href="options.html" class="ghost">Ajustes y marcas</a>
+      </header>
+
+      <nav class="filters" aria-label="Período">
+        <div class="seg" role="radiogroup">
+          <button role="radio" data-period="hoy">Hoy</button>
+          <button role="radio" data-period="7d">7 días</button>
+          <button role="radio" data-period="30d">30 días</button>
+          <button role="radio" data-period="todo">Todo</button>
+        </div>
+        <span class="muted" id="updated"></span>
+      </nav>
+
+      <main id="app" aria-live="polite"></main>
+      <div class="tip" id="tip" role="tooltip" hidden></div>
+    </div>
+    <script type="module" src="dashboard.js"></script>
+  </body>
+</html>

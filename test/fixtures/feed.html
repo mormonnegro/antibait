@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Inicio / X (simulado)</title>
+<style>
+  body { margin: 0; background: #000; color: #e7e9ea; font: 15px/1.35 -apple-system, BlinkMacSystemFont, sans-serif; }
+  main { width: 600px; margin: 0 auto; border-left: 1px solid #2f3336; border-right: 1px solid #2f3336; min-height: 100vh; }
+  h1 { font-size: 20px; padding: 12px 16px; margin: 0; border-bottom: 1px solid #2f3336; }
+  article { display: block; border-bottom: 1px solid #2f3336; }
+  #list { list-style: none; margin: 0; padding: 0; } #list > li { display: block; }
+  .in { padding: 12px 16px; }
+  [data-testid="User-Name"] { color: #71767b; margin-bottom: 2px; }
+  [data-testid="User-Name"] b { color: #e7e9ea; }
+  [data-testid="User-Name"] a { color: inherit; text-decoration: none; }
+  [role="group"] { display: flex; gap: 48px; margin-top: 10px; color: #71767b; align-items: center; }
+  .quote { display: block; border: 1px solid #2f3336; border-radius: 14px; padding: 10px 12px; margin-top: 8px; }
+  .hdr { color: #71767b; margin-bottom: 2px; } .hdr b { color: #e7e9ea; } .hdr a { color: inherit; text-decoration: none; }
+  .ctx { color: #71767b; font-size: 13px; padding: 8px 16px 0; } .media { height: 80px; background: #16181c; border-radius: 12px; margin-top: 8px; display: grid; place-items: center; color: #71767b; }
+  [role="group"] button { background: none; border: 0; color: inherit; font: inherit; padding: 0; }
+</style>
+</head>
+<body>
+<main id="feed"><h1>Inicio</h1></main>
+<script>
+  // Reproduce el DOM de X. ?dom=old = variante vieja (data-testid + <time>);
+  // por defecto la de diciembre de 2026 (div[role=link][data-href] > article, citas anidadas, sin <time>).
+  const OLD = new URLSearchParams(location.search).get('dom') === 'old';
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  // Como X: data-engagement-action (DOM nuevo) o data-testid (viejo), cifra exacta en aria-label
+  const bar = () => OLD
+    ? `<div role="group" aria-label="12 replies, 4 reposts, 87 likes, 2400 views"><button data-testid="reply" aria-label="12 Replies. Reply">💬 12</button><button data-testid="retweet" aria-label="4 reposts. Repost">🔁 4</button><button data-testid="like" aria-label="1029 Likes. Like">♡ 1K</button><button data-testid="bookmark" aria-label="Bookmark">🔖</button></div>`
+    : `<div role="group" aria-label="12 replies, 4 reposts, 87 likes, 2400 views">` +
+      [['reply', '12 Replies. Reply', '💬 12'], ['retweet', '4 reposts. Repost', '🔁 4'], ['like', '87 Likes. Like', '♡ 87'], ['bookmark', 'Bookmark', '🔖'], ['share', '', '↗']]
+        .map(([a, l, x]) => `<div data-engagement-action="${a}"><button type="button" aria-label="${l}">${x}</button></div>`).join('') + '</div>';
+
+  function oldMarkup(t) {
+    return `<article data-testid="tweet" role="article" tabindex="0"><div class="in">
+      <div data-testid="User-Name"><b>${esc(t.name)}</b> <a href="/${t.user}">@${t.user}</a> · <a href="/${t.user}/status/${t.id}"><time datetime="2026-12-07T15:00:00Z">2 h</time></a></div>
+      ${t.text ? `<div data-testid="tweetText" lang="es" dir="auto"><span>${esc(t.text)}</span></div>` : ''}
+      ${t.quote ? `<div class="quote" role="link"><div data-testid="tweetText" lang="es" dir="auto"><span>${esc(t.quote)}</span></div></div>` : ''}
+      ${bar()}</div></article>`;
+  }
+
+  function newPost(t) {
+    return `<article><div class="in">
+      <div class="hdr"><a href="/${t.user}"><b dir="auto">${esc(t.name)}</b></a> <a href="/${t.user}"><span dir="ltr">@${t.user}</span></a> · <a href="/${t.user}/status/${t.id}">2 h</a></div>
+      ${t.text ? `<div dir="auto" lang="es"><span>${esc(t.text)}</span></div>` : '<div class="media">[video]</div>'}
+      ${t.quote ? `<div role="link" data-href="/citado/status/9${t.id}" class="quote" tabindex="0"><article><div class="hdr"><a href="/citado">@citado</a> · <a href="/citado/status/9${t.id}">5 h</a></div><div dir="auto" lang="es"><span>${esc(t.quote)}</span></div>${t.quoteVideo ? '<div class="media">[video]<div role="group" aria-label="Seek slider"><button>⏪</button><button>⏩</button></div></div>' : ''}</article></div>` : ''}
+      <a href="/${t.user}/status/${t.id}/analytics" aria-label="View count">2,4 mil</a>
+      ${bar()}</div></article>`;
+  }
+
+  function newMarkup(t) {
+    const post = newPost(t);
+    // Variante "reposteado": un article externo con un encabezado y el post adentro
+    const body = t.reposted ? `<article><div class="ctx">🔁 <a href="/${esc(t.reposted.toLowerCase())}">${esc(t.reposted)} reposteó</a></div><div>${post}</div></article>` : post;
+    return `<div role="link" data-href="/${t.user}/status/${t.id}" tabindex="0" aria-labelledby="x">${body}</div>`;
+  }
+
+  // ?list=1: celdas como la lista virtualizada actual de X (ul > li[data-index] > post)
+  const LIST = new URLSearchParams(location.search).get('list') === '1';
+  let index = 0;
+  function render(t) {
+    const cell = document.createElement(LIST ? 'li' : 'div');
+    if (LIST) cell.setAttribute('data-index', index++);
+    else cell.setAttribute('data-testid', 'cellInnerDiv');
+    cell.innerHTML = OLD ? oldMarkup(t) : newMarkup(t);
+    // Simula a X: hacer clic en el post abre el tweet
+    cell.firstElementChild.addEventListener('click', () => { window.__opened = (window.__opened || 0) + 1; });
+    if (LIST) {
+      let ul = document.getElementById('list');
+      if (!ul) document.getElementById('feed').append(ul = Object.assign(document.createElement('ul'), { id: 'list' }));
+      ul.append(cell);
+    } else document.getElementById('feed').append(cell);
+  }
+  window.addTweets = (list) => list.forEach(render);
+</script>
+</body>
+</html>

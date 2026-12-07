@@ -1,0 +1,22 @@
+{
+  "name": "antibait",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Extensión de Chrome que filtra ragebait del feed de X con Jev + embeddings locales y aprende de tus marcas",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "test": "node --test test/scorer.test.mjs test/jev.test.mjs test/metrics.test.mjs",
+    "test:embed": "node test/embed.test.mjs",
+    "test:e2e": "node build.mjs && node test/e2e.mjs",
+    "probar:jev": "node scripts/probar-jev.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.65.2"
+  }
+}

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="popup">
+    <h1>🚫 Antibait</h1>
+    <label class="row"><input type="checkbox" id="enabled" /> Filtro activado</label>
+    <label class="row" title="Lo que el filtro agarre desaparece del feed sin dejar el aviso de «Ocultado». Lo podés ver en el panel."><input type="checkbox" id="hideCompletely" /> Ocultar por completo (sin aviso)</label>
+    <div class="stats" id="stats"></div>
+    <p class="muted" id="hint"></p>
+    <button id="dashboard" class="primary">📊 Ver panel</button>
+    <button id="options">Ajustes y marcas</button>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

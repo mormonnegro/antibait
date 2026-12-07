@@ -1,0 +1,163 @@
+article[data-ab-state] {
+  position: relative;
+}
+
+/* Mientras se clasifica: difuminado */
+article[data-ab-state='pending'] > :not(.ab-overlay) {
+  filter: blur(7px);
+  transition: filter 0.15s ease;
+}
+
+/* Ocultado: solo queda la barra de Antibait */
+article[data-ab-state='hidden'] > :not(.ab-overlay) {
+  display: none !important;
+}
+
+.ab-overlay {
+  display: none;
+}
+article[data-ab-state='hidden'] > .ab-overlay,
+article[data-ab-state='revealed'] > .ab-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  font: 13px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: #536471;
+  background: rgba(127, 127, 127, 0.08);
+  border-bottom: 1px solid rgba(127, 127, 127, 0.18);
+  cursor: default;
+}
+.ab-dark article[data-ab-state] > .ab-overlay {
+  color: #8b98a5;
+}
+.ab-ov-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ab-ov-text strong {
+  font-weight: 600;
+  color: inherit;
+}
+.ab-reason {
+  font-size: 12px;
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ab-ov-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.ab-link {
+  background: none;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  cursor: pointer;
+}
+.ab-link:hover {
+  background: rgba(29, 155, 240, 0.12);
+  color: #1d9bf0;
+  border-color: #1d9bf0;
+}
+
+/* Botones 🚫 / 👍 en la barra de acciones del tweet */
+.ab-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  opacity: 0.35;
+  transition: opacity 0.15s ease;
+}
+article:hover .ab-ctrl,
+.ab-ctrl:focus-within {
+  opacity: 1;
+}
+.ab-ctrl.ab-floating {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  z-index: 2;
+}
+.ab-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  filter: grayscale(1);
+}
+.ab-btn:hover {
+  filter: none;
+  background: rgba(127, 127, 127, 0.15);
+}
+.ab-btn.ab-active {
+  filter: none;
+  background: rgba(29, 155, 240, 0.15);
+}
+
+.ab-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translate(-50%, 20px);
+  z-index: 2147483647;
+  max-width: min(560px, 90vw);
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #1d9bf0;
+  color: #fff;
+  font: 14px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.ab-toast.ab-toast-show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Modo "desaparecer": la celda queda en 1px invisible (con 0 la lista de X deja el hueco) */
+.ab-removed {
+  height: 1px !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+}
+.ab-removed > * {
+  visibility: hidden !important;
+}
+
+.ab-toast.ab-toast-show {
+  pointer-events: auto;
+}
+.ab-toast-btn {
+  margin-left: 12px;
+  padding: 3px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ab-toast-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+}

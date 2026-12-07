@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Antibait · Ajustes</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="page">
+    <header>
+      <div class="header-row"><h1>🚫 Antibait</h1><a href="dashboard.html" class="button">📊 Ver panel</a></div>
+      <p class="sub">Filtra el ragebait de tu feed de X. Jev juzga el tono; tus marcas 🚫 / 👍 le enseñan qué no querés ver.</p>
+    </header>
+
+    <section class="card">
+      <h2>General</h2>
+      <label class="row"><input type="checkbox" id="enabled" /> Filtro activado</label>
+      <label class="row"><input type="checkbox" id="hideCompletely" /> Ocultar por completo: lo que el filtro agarre desaparece del feed, sin aviso</label>
+      <small style="margin:-2px 0 8px 26px">Si está apagado, queda una barra «Ocultado» con «Ver» y «No era ragebait». Lo que desaparece lo seguís viendo en el panel.</small>
+      <label class="row"><input type="checkbox" id="blurPending" /> Difuminar los tweets mientras se analizan</label>
+      <div class="field">
+        <label for="threshold">Ocultar desde <b id="thresholdOut">65%</b> de probabilidad</label>
+        <input type="range" id="threshold" min="0.4" max="0.95" step="0.05" />
+        <small>Más bajo = oculta más (y se equivoca más). Más alto = solo lo muy obvio.</small>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Jev (TypeSafe)</h2>
+      <label class="row"><input type="checkbox" id="useJev" /> Usar Jev para juzgar el tono</label>
+      <div class="field">
+        <label for="apiKey">Clave de API</label>
+        <div class="inline">
+          <input type="password" id="apiKey" placeholder="ts_..." autocomplete="off" spellcheck="false" />
+          <button id="testKey">Probar</button>
+        </div>
+        <small id="keyStatus">Se guarda solo en este navegador. Conseguila en <a href="https://typesafe.ai" target="_blank">typesafe.ai</a>.</small>
+      </div>
+      <div class="field">
+        <label for="definition">Tu definición de ragebait (opcional)</label>
+        <textarea id="definition" rows="3" placeholder="Ej.: tweets que generalizan sobre un grupo político para indignar, o que exageran una noticia para que la gente pelee en las respuestas"></textarea>
+        <small>Se le pregunta a Jev como una señal más. Cambiarla vuelve a analizar los tweets.</small>
+      </div>
+      <details>
+        <summary>Avanzado</summary>
+        <div class="field">
+          <label for="model">Modelo</label>
+          <input type="text" id="model" spellcheck="false" />
+        </div>
+        <div class="field">
+          <label for="apiBase">URL de la API</label>
+          <input type="text" id="apiBase" spellcheck="false" />
+        </div>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>Tu filtro personal</h2>
+      <div class="stats" id="stats"></div>
+      <div class="field">
+        <div class="inline">
+          <span id="embedState" class="muted"></span>
+          <button id="warmup">Descargar modelo local</button>
+        </div>
+        <small>Modelo de embeddings multilingüe (~118 MB, una sola vez). Corre en tu compu: tus tweets no salen de acá salvo hacia Jev.</small>
+      </div>
+      <p class="muted" id="lastError"></p>
+    </section>
+
+    <section class="card">
+      <h2>Tus marcas</h2>
+      <div class="inline">
+        <button id="export">Exportar</button>
+        <label class="button">Importar<input type="file" id="import" accept="application/json" hidden /></label>
+        <button id="reset" class="danger">Borrar todo</button>
+      </div>
+      <ul id="examples" class="examples"></ul>
+    </section>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

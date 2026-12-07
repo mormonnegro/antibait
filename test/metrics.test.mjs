@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { computeMetrics, dominantMechanism } from '../src/lib/metrics.js';
+
+const NOW = new Date('2026-12-07T18:00:00').getTime();
+const H = 3600 * 1000;
+const jevRage = (k = 'anger', topic = 'politica', target = 'grupo_politico') => ({ anger: 0.5, contempt: 0.5, badFaith: 0.5, bait: 0.5, [k]: 0.95, topic, target });
+const jevCalm = (topic = 'tecnologia') => ({ anger: 0.05, contempt: 0.02, badFaith: 0.03, bait: 0.05, topic, target: 'nadie' });
+let n = 0;
+const tw = (o) => ({ id: String(1000 + n++), text: 't', ts: NOW - 2 * H, p: o.hidden ? 0.9 : 0.1, where: 'inicio', ...o });
+
+test('mecanismo dominante', () => {
+  assert.equal(dominantMechanism({ anger: 0.2, contempt: 0.9, badFaith: 0.5, bait: 0.1, topic: 'x' }), 'contempt');
+  assert.equal(dominantMechanism(null), null);
+});
+
+test('métricas del panel', () => {
+  const tweets = [
+    tw({ author: '@enojon', hidden: true, jev: jevRage('anger'), engagement: { replies: 80, likes: 40 }, repostedBy: '@amigo' }),
+    tw({ author: '@enojon', hidden: true, jev: jevRage('anger'), engagement: { replies: 60, likes: 30 }, revealed: 1 }),
+    tw({ author: '@enojon', hidden: false, jev: jevCalm('politica'), engagement: { replies: 2, likes: 50 } }),
+    tw({ author: '@burlon', hidden: true, jev: jevRage('contempt', 'deportes', 'fans'), engagement: { replies: 30, likes: 20 }, where: 'respuestas' }),
+    tw({ author: '@sano', hidden: false, jev: jevCalm(), engagement: { replies: 1, likes: 100 } }),
+    tw({ author: '@sano', hidden: false, jev: jevCalm(), engagement: { replies: 3, likes: 60 } }),
+    tw({ author: '@sutil', hidden: false, jev: jevCalm('sociedad'), countedHidden: false }), // marcado 🚫 a mano: se le escapó
+    tw({ author: '@falso', hidden: true, countedHidden: true, jev: jevRage('bait', 'cultura', 'persona') }), // marcado 👍: error corregido
+    tw({ author: '@viejo', hidden: true, jev: jevRage(), ts: NOW - 40 * 24 * H }), // fuera del período
+  ];
+  const examples = [
+    { id: tweets[0].id, label: 1, ts: NOW - H },
+    { id: tweets[6].id, label: 1, ts: NOW - H },
+    { id: tweets[7].id, label: 0, ts: NOW - H },
+  ];
+  const m = computeMetrics(tweets, examples, { since: NOW - 7 * 24 * H, now: NOW });
+
+  assert.equal(m.totals.seen, 8);
+  assert.equal(m.totals.rage, 4); // 3 ocultados (sin el 👍) + 1 marcado a mano
+  assert.equal(m.totals.confirmed, 1);
+  assert.equal(m.totals.corrected, 1);
+  assert.equal(m.totals.missed, 1);
+  assert.equal(m.totals.revealed, 1);
+  assert.equal(m.totals.markedRage, 2);
+
+  assert.equal(m.accounts[0].author, '@enojon');
+  assert.equal(m.accounts[0].rage, 2);
+  assert.equal(m.accounts[0].seen, 3);
+  assert.equal(m.accounts[0].mechanism, 'anger');
+  assert.ok(!m.accounts.some((a) => a.author === '@falso' || a.author === '@sano'));
+
+  assert.deepEqual(m.bringers, [{ handle: '@amigo', brought: 1, rage: 1 }]);
+  assert.equal(m.mechanisms[0].key, 'anger');
+  assert.ok(Math.abs(m.mechanisms.reduce((a, x) => a + x.share, 0) - 1) < 1e-9);
+
+  const pol = m.topics.find((t) => t.key === 'politica');
+  assert.equal(pol.seen, 3);
+  assert.equal(pol.rage, 2);
+  assert.equal(m.targets[0].key, 'grupo_politico');
+  assert.equal(m.where.find((w) => w.key === 'respuestas').rage, 1);
+
+  // ragebait: 200, 200, 150 respuestas cada 100 likes; normal: 4, 1, 5 (+ @sutil sin datos)
+  assert.equal(m.engagement.rage.repliesPer100Likes, 200);
+  assert.equal(m.engagement.normal.repliesPer100Likes, 4);
+  assert.equal(m.engagement.multiplier, 50);
+
+  assert.equal(m.byDay.length, 8); // 7 días atrás + hoy
+  assert.equal(m.byDay.at(-1).seen, 8);
+  assert.equal(m.byHour[new Date(NOW - 2 * H).getHours()].rage, 4);
+  assert.equal(m.recent.length, 4);
+  assert.match(m.recent[0].url, /^https:\/\/x\.com\/\w+\/status\/\d+$/);
+});
+
+test('sin datos', () => {
+  const m = computeMetrics([], [], { since: 0, now: NOW });
+  assert.equal(m.totals.seen, 0);
+  assert.equal(m.totals.rageRate, 0);
+  assert.deepEqual(m.byDay, []);
+  assert.equal(m.engagement.multiplier, null);
+});
