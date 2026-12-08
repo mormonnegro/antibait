@@ -4,7 +4,7 @@
 // el tweet va tal cual (en el idioma que esté).
 
 export const DEFAULT_API_BASE = 'https://api.typesafe.ai';
-export const PRICE_PER_M_INPUT = 0.042; // USD por millón de tokens de entrada (output gratis). ~550 tokens por tweet.
+export const PRICE_PER_M_INPUT = 0.042; // USD por millón de tokens de entrada (output gratis).
 
 export const QUESTIONS = {
   anger: 'Is `tweet` written to provoke anger or outrage in the people who read it?',
@@ -153,6 +153,48 @@ export async function classifyWithJev(text, settings, fetchImpl = fetch) {
   const json = await call('/v1/systemone', { ...settings, body: buildRequest(text, settings) }, fetchImpl);
   return {
     jev: parseAnswers(json),
+    model: json.model ?? settings.model,
+    inputTokens: json.usage?.input_tokens ?? 0,
+  };
+}
+
+// Varios posts en una sola consulta: cada uno con su nombre (tweet1, headline2…) y sus preguntas
+// con sufijo (anger_1, topic_2…). Cada consulta paga unos 260 tokens fijos; en lote se reparten.
+// Medido con 32 tweets: las mismas decisiones que de a uno (diferencia promedio 0,03).
+export function buildBatchRequest(items, settings = {}) {
+  if (items.length === 1) return buildRequest(items[0].text, { ...settings, kind: items[0].kind });
+  const state = {};
+  const questions = {};
+  items.forEach(({ text, kind }, i) => {
+    const one = buildRequest(text, { ...settings, kind });
+    const [[noun, t]] = Object.entries(one.state);
+    const name = `${noun}${i + 1}`;
+    state[name] = t;
+    for (const [k, q] of Object.entries(one.questions)) {
+      questions[`${k}_${i + 1}`] = { ...q, instructions: q.instructions.replaceAll(`\`${noun}\``, `\`${name}\``) };
+    }
+  });
+  return { model: settings.model ?? 'jev-latest', state, questions };
+}
+
+// Las respuestas de cada post del lote (o el error, si a ese le faltan).
+export function parseBatchAnswers(json, n) {
+  const each = (fn) => { try { return fn(); } catch (e) { return e; } };
+  if (n === 1) return [each(() => parseAnswers(json))];
+  const answers = json?.answers;
+  if (!answers || typeof answers !== 'object') throw new Error('Respuesta de Jev sin "answers"');
+  return Array.from({ length: n }, (_, i) => {
+    const suf = `_${i + 1}`;
+    const own = Object.entries(answers).filter(([k]) => k.endsWith(suf)).map(([k, a]) => [k.slice(0, -suf.length), a]);
+    return each(() => parseAnswers({ answers: Object.fromEntries(own) }));
+  });
+}
+
+export async function classifyBatch(items, settings, fetchImpl = fetch) {
+  const body = buildBatchRequest(items, settings);
+  const json = await call('/v1/systemone', { ...settings, body, timeoutMs: 8000 + 1000 * (items.length - 1) }, fetchImpl);
+  return {
+    results: parseBatchAnswers(json, items.length),
     model: json.model ?? settings.model,
     inputTokens: json.usage?.input_tokens ?? 0,
   };

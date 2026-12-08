@@ -68,6 +68,7 @@ Desde el popup (**📊 Ver panel**) o desde Ajustes. Filtrable por hoy / 7 días
 - **Quién te lo trae al feed**: cuentas que seguís y repostean ragebait de otros.
 - **El ratio** (X): respuestas por cada 100 likes del bait vs. el resto (leído de los botones de cada tweet).
 - **Dónde aparece en X**: inicio, respuestas, búsqueda, perfiles.
+- **Gasto en Jev**: cuánto gastaste por día y en qué sitio, y a cuánto da por mes a este ritmo. Cada post guarda su parte de la consulta en la que fue; los analizados antes de la 0.2 se estiman con el promedio de entonces.
 - **Tu filtro**: cuánto coincidió con tus marcas, errores corregidos, lo que se le escapó.
 - **Lo último** que ocultó o marcaste, con link al post en su sitio.
 
@@ -78,7 +79,7 @@ Los datos quedan en tu navegador (30 días).
 - El **texto** de cada post de los sitios donde está prendido se manda a TypeSafe (Jev). Nada más sale de tu navegador. En los sitios apagados la extensión no lee nada.
 - Al instalarla, el navegador avisa que puede «leer y cambiar tus datos en todos los sitios»: es porque el script se carga en todas las páginas para poder prenderlo desde el popup, pero sale enseguida si el sitio no está prendido.
 - Los embeddings, tus marcas y el modelo personal quedan en IndexedDB local.
-- Jev cobra ~US$0.042 por millón de tokens de entrada. Cada post usa unos 550 (medido con la API real), así que 1000 posts por día son ~US$0,02, unos **US$0,70 por mes**. Cada post se consulta una sola vez (queda en caché). En sitios genéricos hay un tope de 400 consultas por página (scroll infinito). Sin clave de Jev funciona igual, solo con tus marcas.
+- Jev cobra ~US$0.042 por millón de tokens de entrada. Los posts que aparecen juntos (una página que carga, un scroll) van en una sola consulta, de a hasta 8: cada consulta paga unos 260 tokens fijos y así se reparten. Medido con la API real y 32 tweets: **~620 tokens por post** en lote contra ~840 de a uno, con las mismas decisiones. 1000 posts por día son ~US$0,026, unos **US$0,80 por mes**. Más de la mitad de cada consulta son las preguntas de tema y «a quién apunta» (para el panel). Cada post se consulta una sola vez (queda en caché). En sitios genéricos hay un tope de 400 posts por página (scroll infinito). Sin clave de Jev funciona igual, solo con tus marcas.
 
 ## Landing (antibait.mormon.garden)
 

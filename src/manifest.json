@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Antibait — bloqueador de ragebait y clickbait",
   "short_name": "Antibait",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Como un bloqueador de anuncios, pero para el bait: oculta ragebait y clickbait en X, Reddit, YouTube y los sitios que elijas. Aprende de lo que marcás.",
   "minimum_chrome_version": "116",
   "permissions": [

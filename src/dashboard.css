@@ -1,5 +1,7 @@
 /* Paleta: un acento (ragebait, naranja) + un neutro (el resto). Validada con el script de dataviz:
-   naranja vs. gris ΔE CVD 11.7 (claro) / 9.4 (oscuro). El gris es neutro a propósito (forma "énfasis"). */
+   naranja vs. gris ΔE CVD 11.7 (claro) / 9.4 (oscuro). El gris es neutro a propósito (forma "énfasis").
+   El gasto en Jev va en azul (slot 1 de la paleta de referencia; pasa los chequeos en claro y oscuro)
+   para que no se lea como bait. */
 .viz-root {
   color-scheme: light;
   --page: #f9f9f7;
@@ -15,6 +17,8 @@
   --accent-track: #fbe4da;
   --neutral: #8d8b85;
   --link: #1d6fd1;
+  --spend: #2a78d6;
+  --spend-hover: #5592df;
 }
 @media (prefers-color-scheme: dark) {
   .viz-root {
@@ -32,6 +36,8 @@
     --accent-track: #3a271e;
     --neutral: #6b6a65;
     --link: #6da7ec;
+    --spend: #3987e5;
+    --spend-hover: #5c9deb;
   }
 }
 
@@ -214,6 +220,40 @@ main.loading {
 }
 details.table-view {
   margin-top: 10px;
+}
+
+/* ---------- gasto en Jev: columnas por día + barras por sitio */
+.spend-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .spend-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.card h3.mini {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+  margin: 0 0 12px;
+}
+.card .note {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+.cols.spend .col {
+  fill: var(--spend);
+}
+.cols.spend .hit:hover + .col,
+.cols.spend .hit:focus + .col {
+  fill: var(--spend-hover);
+}
+.hb-bar.spend {
+  background: var(--spend);
 }
 details.table-view summary {
   color: var(--muted);

@@ -2,7 +2,7 @@
 // (embedding local + Jev), decide y aprende de tus marcas.
 
 import * as db from './lib/db.js';
-import { classifyWithJev, jevSignature, listModels, PRICE_PER_M_INPUT } from './lib/jev.js';
+import { classifyBatch, jevSignature, listModels, PRICE_PER_M_INPUT } from './lib/jev.js';
 import { baitType, jevPrior, scoreTweet, trainBrain } from './lib/scorer.js';
 import { getSettings } from './lib/settings.js';
 
@@ -10,7 +10,15 @@ const IMPLICIT_POOL = 300; // tweets vistos sin marcar que se usan como "no rage
 const IMPLICIT_MAX_PRIOR = 0.35; // si Jev ya los veía sospechosos, no se usan como negativos
 const RETRAIN_EVERY = 40; // reentrenar cada tantos tweets nuevos (refresca los implícitos)
 const JEV_CONCURRENCY = 6;
+const BATCH_MAX = 8; // posts por consulta a Jev
+// Cuánto se espera a que lleguen más antes de mandar. Lo que la página encuentra junto (un scroll)
+// llega en pocos milisegundos, así que alcanza con poco. Con 150 ms los tweets quedaban
+// difuminados el doble y la lista de X se movía a los saltos. (Medido: una consulta de 8 tarda
+// 244 ms y una de 1, 225 ms; la demora la ponía la espera, no el lote.)
+const BATCH_WAIT_MS = 30;
+const BATCH_MAX_CHARS = 6000; // para que una consulta no quede enorme con posts largos
 const EMBED_WAIT_MS = 2500;
+const LEGACY_TOKENS_PER_POST = 840; // medido con la API real, de a uno con todas las preguntas
 
 const TIMEOUT = Symbol('timeout');
 function withTimeout(p, ms) {
@@ -27,6 +35,13 @@ async function loadStats() {
   if (stats) return stats;
   const { stats: saved } = await chrome.storage.local.get('stats');
   stats = { tokens: 0, jevCalls: 0, jevErrors: 0, hidden: 0, classified: 0, lastError: null, lastErrorAt: null, ...saved };
+  // Para el gráfico de gasto: los posts analizados antes de que cada uno guardara sus tokens se
+  // estiman con el promedio de entonces (hasta ahí cada consulta era un post).
+  if (stats.legacyPerPost == null) {
+    const avg = stats.jevCalls ? stats.tokens / stats.jevCalls : 0;
+    stats.legacyPerPost = avg >= 200 && avg <= 2000 ? Math.round(avg) : LEGACY_TOKENS_PER_POST;
+    chrome.storage.local.set({ stats });
+  }
   return stats;
 }
 
@@ -92,6 +107,40 @@ async function jevLimited(fn) {
   }
 }
 
+// ---------------------------------------------------------------- Jev en lotes
+// Los posts que llegan juntos (una página que carga, un scroll) van en una sola consulta:
+// cada consulta paga unos 260 tokens fijos y así se reparten. Se manda cuando hay BATCH_MAX,
+// o BATCH_WAIT_MS después del primero. Solo se juntan los que se preguntan con la misma
+// configuración (clave, modelo, definición propia).
+
+let batch = null;
+
+function jevBatched(text, kind, settings) {
+  const key = [settings.apiBase, settings.apiKey, jevSignature(settings)].join('|');
+  return new Promise((resolve, reject) => {
+    if (batch && (batch.key !== key || batch.chars + text.length > BATCH_MAX_CHARS)) flushBatch();
+    batch ??= { key, settings, items: [], chars: 0, timer: setTimeout(flushBatch, BATCH_WAIT_MS) };
+    batch.items.push({ text, kind, resolve, reject });
+    batch.chars += text.length;
+    if (batch.items.length >= BATCH_MAX) flushBatch();
+  });
+}
+
+function flushBatch() {
+  const b = batch;
+  batch = null;
+  if (!b) return;
+  clearTimeout(b.timer);
+  jevLimited(() => classifyBatch(b.items, b.settings)).then(
+    ({ results, inputTokens }) => {
+      bump({ tokens: inputTokens, jevCalls: 1 });
+      const share = inputTokens / b.items.length; // lo que le toca a cada post de la consulta
+      results.forEach((r, i) => (r instanceof Error ? b.items[i].reject(r) : b.items[i].resolve({ jev: r, tokens: share })));
+    },
+    (e) => b.items.forEach((it) => it.reject(e)),
+  );
+}
+
 // ---------------------------------------------------------------- features por tweet (con caché)
 
 const inflight = new Map();
@@ -121,7 +170,7 @@ async function computeFeatures(tweet, settings) {
   const embP = needEmb ? embed(tweet.text) : Promise.resolve(row.emb);
   const [embRes, jevRes] = await Promise.allSettled([
     withTimeout(embP, EMBED_WAIT_MS),
-    needJev ? jevLimited(() => classifyWithJev(tweet.text, { ...settings, kind })) : Promise.resolve(null),
+    needJev ? jevBatched(tweet.text, kind, settings) : Promise.resolve(null),
   ]);
 
   const next = {
@@ -150,7 +199,8 @@ async function computeFeatures(tweet, settings) {
     if (jevRes.status === 'fulfilled') {
       next.jev = jevRes.value.jev;
       next.jevSig = sig;
-      bump({ tokens: jevRes.value.inputTokens, jevCalls: 1 });
+      next.jevTokens = (row?.jevTokens ?? 0) + jevRes.value.tokens; // para el gráfico de gasto
+      next.jevAt = Date.now();
     } else {
       recordError(jevRes.reason, 'Jev');
     }
@@ -304,6 +354,7 @@ async function getStats() {
     ...brainSummary(b),
     nTweets,
     costUsd: (s.tokens / 1e6) * PRICE_PER_M_INPUT,
+    pricePerM: PRICE_PER_M_INPUT,
     embedder,
   };
 }

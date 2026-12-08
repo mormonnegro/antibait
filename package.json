@@ -1,6 +1,6 @@
 {
   "name": "antibait",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Extensión de Chrome que oculta ragebait y clickbait en X, Reddit, YouTube y cualquier sitio, con Jev + embeddings locales, y aprende de tus marcas",
   "type": "module",

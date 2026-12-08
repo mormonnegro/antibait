@@ -266,3 +266,56 @@ export function computeMetrics(tweets, examples, { since = 0, now = Date.now() }
 
   return { totals, byDay, byHour, accounts, bringers, mechanisms, topics, targets, sites, where, engagement, recent };
 }
+
+// Gasto en Jev del período: por día y por sitio, y a cuánto da por mes a este ritmo.
+// Cada post guarda su parte de los tokens de la consulta en la que fue (jevTokens) y cuándo
+// (jevAt). Los analizados antes de que se guardara eso se estiman con legacyPerPost.
+export function computeSpend(tweets, { since = 0, now = Date.now(), legacyPerPost = 840, pricePerM = 0.042 } = {}) {
+  const usd = (tokens) => (tokens / 1e6) * pricePerM;
+  const rows = [];
+  for (const t of tweets) {
+    if (!t.jev) continue;
+    const at = t.jevAt ?? t.ts ?? 0;
+    if (at < since || at > now) continue;
+    const estimated = t.jevTokens == null;
+    rows.push({ at, site: siteOf(t), tokens: estimated ? legacyPerPost : t.jevTokens, estimated });
+  }
+  const total = { tokens: 0, posts: rows.length, estimated: 0 };
+  for (const r of rows) {
+    total.tokens += r.tokens;
+    if (r.estimated) total.estimated++;
+  }
+  total.usd = usd(total.tokens);
+  if (!rows.length) return { total, byDay: [], bySite: [], monthlyUsd: 0, perPost: 0 };
+
+  // Por día: todos los días del período (los vacíos también); con «todo», desde el primero con gasto
+  const first = rows.reduce((m, r) => Math.min(m, r.at), Infinity);
+  const start = new Date(since || first);
+  start.setHours(0, 0, 0, 0);
+  const days = new Map();
+  for (let t = start.getTime(); t <= now; t += DAY_MS) days.set(dayKey(t), { day: dayKey(t), ts: t, tokens: 0, posts: 0, estimated: 0 });
+  for (const r of rows) {
+    const d = days.get(dayKey(r.at));
+    if (!d) continue;
+    d.tokens += r.tokens;
+    d.posts++;
+    if (r.estimated) d.estimated++;
+  }
+  const byDay = [...days.values()].slice(-31).map((d) => ({ ...d, usd: usd(d.tokens) }));
+
+  const sites = new Map();
+  for (const r of rows) {
+    const s = sites.get(r.site) ?? { site: r.site, tokens: 0, posts: 0 };
+    s.tokens += r.tokens;
+    s.posts++;
+    sites.set(r.site, s);
+  }
+  const bySite = [...sites.values()].sort((a, b) => b.tokens - a.tokens).map((s) => ({ ...s, usd: usd(s.tokens), share: s.tokens / total.tokens }));
+
+  // A este ritmo: lo gastado por día desde el primer gasto del período, como mínimo un día
+  // (si instalaste hace 2 días, «7 días» no divide por 7)
+  const from = new Date(Math.max(since, first));
+  from.setHours(0, 0, 0, 0);
+  const elapsedDays = Math.max(1, (now - from.getTime()) / DAY_MS);
+  return { total, byDay, bySite, monthlyUsd: (total.usd / elapsedDays) * 30, perPost: total.tokens / total.posts };
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeMetrics, dominantMechanism } from '../src/lib/metrics.js';
+import { computeMetrics, computeSpend, dominantMechanism } from '../src/lib/metrics.js';
 
 const NOW = new Date('2026-12-07T18:00:00').getTime();
 const H = 3600 * 1000;
@@ -98,4 +98,29 @@ test('varios sitios: desglose por sitio, secciones solo de X y links de cada sit
   assert.match(rec['@enojon'].url, /^https:\/\/x\.com\/enojon\/status\/\d+$/);
   assert.equal(rec['infobae.com'].url, 'https://www.infobae.com/nota/1');
   assert.equal(rec['infobae.com'].kind, 'headline');
+});
+
+test('gasto en Jev: por día, por sitio, estimado lo viejo y a cuánto da por mes', () => {
+  const D = 24 * H;
+  const rows = [
+    { id: 'a', ts: NOW - 2 * H, jev: jevCalm(), jevTokens: 600, jevAt: NOW - 2 * H, site: 'x.com' },
+    { id: 'b', ts: NOW - 3 * H, jev: jevCalm(), jevTokens: 400, jevAt: NOW - 3 * H, site: 'diario.example' },
+    { id: 'c', ts: NOW - D - H, jev: jevCalm() }, // de antes: sin jevTokens, se estima
+    { id: 'd', ts: NOW - H, jev: null }, // sin Jev: no cuenta
+    { id: 'e', ts: NOW - 10 * D, jev: jevCalm(), jevTokens: 999 }, // fuera del período
+  ];
+  const sp = computeSpend(rows, { since: NOW - 2 * D, now: NOW, legacyPerPost: 800, pricePerM: 0.042 });
+  assert.equal(sp.total.posts, 3);
+  assert.equal(sp.total.tokens, 1800);
+  assert.equal(sp.total.estimated, 1);
+  assert.ok(Math.abs(sp.total.usd - (1800 / 1e6) * 0.042) < 1e-12);
+  assert.equal(sp.byDay.length, 3); // los tres días del período, aunque uno esté vacío
+  const today = sp.byDay.at(-1);
+  assert.deepEqual([today.tokens, today.posts, today.estimated], [1000, 2, 0]);
+  assert.equal(sp.byDay.at(-2).estimated, 1);
+  assert.deepEqual(sp.bySite.map((s) => s.site), ['x.com', 'diario.example']); // ordenados por gasto (x.com: 600 + 800 estimado)
+  assert.ok(sp.monthlyUsd > sp.total.usd);
+  assert.equal(sp.perPost, 600);
+  // sin consultas
+  assert.equal(computeSpend([{ id: 'z', ts: NOW, jev: null }], { now: NOW }).total.posts, 0);
 });

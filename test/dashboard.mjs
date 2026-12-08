@@ -86,6 +86,16 @@ for (let i = 0; i < 120; i++) {
   });
 }
 
+// Gasto: los de los últimos 3 días guardan su parte de la consulta en lote (~560-680 tokens);
+// los anteriores no (como los analizados antes de esa versión) y el panel los estima.
+// Sin usar rnd(), para no cambiar los datos de las capturas.
+tweets.forEach((t, i) => {
+  if (t.ts > NOW - 3 * DAY) {
+    t.jevTokens = 560 + (i % 7) * 20;
+    t.jevAt = t.ts + 500;
+  }
+});
+
 // ---------- navegador
 const ctx = await chromium.launchPersistentContext(PROFILE, {
   channel: 'chromium', headless: true, viewport: { width: 1280, height: 900 }, deviceScaleFactor: LANDING_IMG ? 2 : 1,
@@ -130,6 +140,7 @@ for (const scheme of ['light', 'dark']) {
   await page.waitForSelector('.hero-value');
   await page.waitForTimeout(300);
   await page.screenshot({ path: `/tmp/antibait-panel-${scheme}.png`, fullPage: true });
+  await page.locator('.card', { has: page.locator('h2', { hasText: 'Gasto en Jev' }) }).screenshot({ path: `/tmp/antibait-panel-gasto-${scheme}.png` });
   if (LANDING_IMG) {
     // Recortes: resumen (encabezado + números + primeros gráficos), cuentas y tipos
     const clips = await page.evaluate(() => {
@@ -154,10 +165,19 @@ for (const scheme of ['light', 'dark']) {
 const hero = await page.locator('.hero-value').innerText();
 check(/%/.test(hero), `número principal: ${hero}`);
 const sections = await page.locator('.card h2').allInnerTexts();
-check(sections.length >= 12 && sections.includes('En qué sitios') && sections.includes('Dónde aparece en X'), `secciones: ${sections.join(' · ')}`);
+check(sections.length >= 13 && sections.includes('En qué sitios') && sections.includes('Dónde aparece en X') && sections.includes('Gasto en Jev'), `secciones: ${sections.join(' · ')}`);
+const spendCard = page.locator('.card', { has: page.locator('h2', { hasText: 'Gasto en Jev' }) });
+const spendSub = await spendCard.locator('.sub').innerText();
+const spendCols = await spendCard.locator('.cols.spend .col').count();
+const spendSites = await spendCard.locator('.hb-bar.spend').count();
+const spendNote = await spendCard.locator('.note').innerText();
+check(/US\$ [\d,]+ en los últimos 7 días en [\d.]+ posts\. A este ritmo, unos US\$ [\d,]+ por mes\./.test(spendSub) && spendCols >= 5 && spendSites >= 3 && /estimados con el promedio/.test(spendNote),
+  `gasto en Jev: "${spendSub}" · ${spendCols} columnas · ${spendSites} sitios · "${spendNote}"`);
+const spendColor = await spendCard.locator('.cols.spend .col').first().evaluate((e) => getComputedStyle(e).fill);
+check(spendColor !== (await page.locator('.cols:not(.spend) .col').first().evaluate((e) => getComputedStyle(e).fill)), `las columnas del gasto no tienen el color del bait (${spendColor})`);
 const emptyCount = await page.locator('.card .empty').count();
 check(emptyCount === 0, `ninguna sección vacía con estos datos (${emptyCount})`);
-const firstAccount = await page.locator('.card.wide table tbody tr').first().innerText();
+const firstAccount = await page.locator('.card', { has: page.locator('h2', { hasText: 'Cuentas con más bait' }) }).locator('table tbody tr').first().innerText();
 check(/@indignado_ok|@la_posta_real|@hincha_furioso/.test(firstAccount), `cuenta #1: ${firstAccount.replace(/\s+/g, ' ')}`);
 check(/US\$ 0,05/.test(await page.locator('.tile').nth(4).innerText()), 'gasto en Jev: US$ 0,05 (1,24 M tokens)');
 const ratio = await page.locator('.ratio-hero .big').innerText();

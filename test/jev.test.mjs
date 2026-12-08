@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildRequest, classifyWithJev, jevSignature, listModels, parseAnswers } from '../src/lib/jev.js';
+import { buildBatchRequest, buildRequest, classifyBatch, classifyWithJev, jevSignature, listModels, parseAnswers, parseBatchAnswers } from '../src/lib/jev.js';
 
 test('fuera de X: post, comentario y titular (con clickbait); el tweet no cambia', () => {
   const head = buildRequest('No vas a creer lo que dijo', { kind: 'headline' });
@@ -61,4 +61,39 @@ test('errores legibles', async () => {
   assert.throws(() => parseAnswers({}), /sin "answers"/);
   const fModels = async () => new Response(JSON.stringify({ models: [{ id: 'jev-1.14.0' }, 'jev-latest'] }), { status: 200 });
   assert.deepEqual(await listModels({ apiKey: 'k' }, fModels), ['jev-1.14.0', 'jev-latest']);
+});
+
+test('en lote: cada post con su nombre y sus preguntas con sufijo', () => {
+  const body = buildBatchRequest([{ text: 'uno', kind: 'tweet' }, { text: 'No vas a creer esto', kind: 'headline' }], { model: 'jev-latest', definition: 'peleas' });
+  assert.deepEqual(body.state, { tweet1: 'uno', headline2: 'No vas a creer esto' });
+  assert.match(body.questions.anger_1.instructions, /`tweet1`/);
+  assert.match(body.questions.clickbait_2.instructions, /`headline2`/);
+  assert.ok(!('clickbait_1' in body.questions), 'los tweets no llevan clickbait');
+  assert.equal(body.questions.topic_2.type, 'choice');
+  assert.match(body.questions.custom_1.instructions, /peleas/);
+  // de a uno queda igual que antes (mismo formato, mismo caché)
+  assert.deepEqual(buildBatchRequest([{ text: 'uno', kind: 'tweet' }], {}), buildRequest('uno', {}));
+});
+
+test('en lote: separa las respuestas de cada post; si a uno le faltan, solo ese falla', () => {
+  const noul = (x) => ({ type: 'noul', noul: x });
+  const json = { answers: { anger_1: noul(0.9), contempt_1: noul(0.1), anger_11: noul(0.2), topic_1: { type: 'choice', choice: 'politica' }, contempt_2: noul(0.3) } };
+  const out = parseBatchAnswers(json, 2);
+  assert.deepEqual(out[0], { anger: 0.9, contempt: 0.1, topic: 'politica' });
+  assert.ok(out[1] instanceof Error);
+});
+
+test('classifyBatch: una sola consulta para varios posts', async () => {
+  let calls = 0;
+  const fakeFetch = async (url, init) => {
+    calls++;
+    const { state } = JSON.parse(init.body);
+    const answers = {};
+    Object.keys(state).forEach((_, i) => { answers[`anger_${i + 1}`] = { type: 'noul', noul: i / 10 }; });
+    return new Response(JSON.stringify({ model: 'jev-1.14.0', answers, usage: { input_tokens: 700 } }), { status: 200 });
+  };
+  const r = await classifyBatch([{ text: 'a' }, { text: 'b' }, { text: 'c', kind: 'comment' }], { apiKey: 'k' }, fakeFetch);
+  assert.equal(calls, 1);
+  assert.equal(r.inputTokens, 700);
+  assert.deepEqual(r.results.map((x) => x.anger), [0, 0.1, 0.2]);
 });

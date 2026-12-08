@@ -19,6 +19,7 @@ const portadaHtml = readFileSync('test/fixtures/portada.html', 'utf8');
 // ---------- Jev simulado: palabras clave -> probabilidades ----------
 const RAGE = /(idiotas|chorros|parásitos|basura|vergüenza|payasos|mafia|cómplice|ovejas|RT si)/i;
 let jevCalls = 0;
+const batchSizes = []; // tamaños de las consultas con varios posts
 const server = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
@@ -34,15 +35,24 @@ const server = http.createServer((req, res) => {
   req.on('end', () => {
     jevCalls++;
     const { state, questions } = JSON.parse(body);
-    const text = Object.values(state)[0]; // tweet, post, comment o headline
-    const hot = RAGE.test(text);
-    const lure = /no vas a creer|lo que pasó después/i.test(text);
-    const v = { anger: hot ? 0.93 : 0.06, contempt: hot ? 0.86 : 0.04, badFaith: hot ? 0.78 : 0.08, bait: hot ? 0.81 : 0.05, clickbait: lure ? 0.95 : 0.05, custom: 0.1 };
-    const sports = /árbitro|club|DT|penal/i.test(text);
-    const choices = { topic: sports ? 'deportes' : 'politica', target: hot ? (sports ? 'fans' : 'grupo_politico') : 'nadie' };
-    const answers = Object.fromEntries(Object.entries(questions).map(([k, q]) => [k, q.type === 'choice'
-      ? { type: 'choice', choice: choices[k], confidence: 1, probabilities: { [choices[k]]: 1 } }
-      : { type: 'noul', noul: v[k] }]));
+    // De a uno: state { tweet: … } y preguntas anger, topic…; en lote: tweet1, headline2… y anger_1, topic_2…
+    const texts = Object.entries(state);
+    if (texts.length > 1) batchSizes.push(texts.length);
+    const answerFor = (text, k, q) => {
+      const hot = RAGE.test(text);
+      const lure = /no vas a creer|lo que pasó después/i.test(text);
+      const v = { anger: hot ? 0.93 : 0.06, contempt: hot ? 0.86 : 0.04, badFaith: hot ? 0.78 : 0.08, bait: hot ? 0.81 : 0.05, clickbait: lure ? 0.95 : 0.05, custom: 0.1 };
+      const sports = /árbitro|club|DT|penal/i.test(text);
+      const choices = { topic: sports ? 'deportes' : 'politica', target: hot ? (sports ? 'fans' : 'grupo_politico') : 'nadie' };
+      return q.type === 'choice'
+        ? { type: 'choice', choice: choices[k], confidence: 1, probabilities: { [choices[k]]: 1 } }
+        : { type: 'noul', noul: v[k] };
+    };
+    const answers = Object.fromEntries(Object.entries(questions).map(([key, q]) => {
+      const m = key.match(/^(\w+?)_(\d+)$/);
+      const text = m ? texts.find(([name]) => name.replace(/^\D+/, '') === m[2])?.[1] : texts[0][1];
+      return [key, answerFor(text ?? '', m ? m[1] : key, q)];
+    }));
     res.setHeader('content-type', 'application/json');
     setTimeout(() => res.end(JSON.stringify({ model: 'jev-1.14.0', answers, usage: { input_tokens: 150, output_tokens: 0 } })), 120);
   });
@@ -218,7 +228,9 @@ const panel = await ctx.newPage();
 panel.on('pageerror', (e) => errors.push(`panel: ${e.message}`));
 await panel.goto(`chrome-extension://${extId}/dashboard.html`);
 await panel.waitForSelector('.hero-value');
-const accountsText = await panel.locator('.card.wide table').first().innerText();
+const accountsText = await panel.locator('.card', { has: panel.locator('h2', { hasText: 'Cuentas con más bait' }) }).locator('table').innerText();
+const spendE2e = await panel.locator('.card', { has: panel.locator('h2', { hasText: 'Gasto en Jev' }) }).locator('.sub').innerText();
+check(/(US\$ [\d,]+|menos de US\$ 0,0001) en los últimos 7 días en [\d.]+ posts/.test(spendE2e) && !/US\$ 0,00 /.test(spendE2e), `el panel muestra el gasto en Jev: "${spendE2e}"`);
 check(/@enojado1/.test(accountsText) && /@futbolero/.test(accountsText), 'el panel lista las cuentas con ragebait');
 await panel.screenshot({ path: `${SHOTS}-4-panel.png`, fullPage: true });
 await panel.close();
@@ -407,6 +419,7 @@ const layout = await diario.evaluate(() => ({
 }));
 check(layout.items === 13 && layout.article === 0 && layout.chrome === 0, `encuentra las 13 tarjetas y videos y no toca la nota abierta ni el menú (${JSON.stringify(layout)})`);
 check(layout.corners === 13, `cada una tiene 🚫 / 👍 en la esquina (${layout.corners})`);
+check(batchSizes.length > 0 && Math.max(...batchSizes) <= 8, `las tarjetas que aparecen juntas van a Jev en lotes de hasta 8 (${batchSizes.join(', ')})`);
 const ov5 = await diario.locator('#n5 .ab-overlay').innerText();
 check(/probable clickbait de diario\.example/.test(ov5), `aviso del clickbait: "${ov5.replace(/\n/g, ' | ')}"`);
 const ov2 = await diario.locator('#n2 .ab-overlay').innerText();
