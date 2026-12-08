@@ -255,6 +255,10 @@ details.table-view {
 .hb-bar.spend {
   background: var(--spend);
 }
+/* la columna de al lado es angosta: el nombre del sitio se corta antes que el monto */
+.spend-side .hbars {
+  grid-template-columns: minmax(0, max-content) minmax(40px, 1fr) max-content;
+}
 details.table-view summary {
   color: var(--muted);
   cursor: pointer;

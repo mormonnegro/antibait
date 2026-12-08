@@ -267,10 +267,22 @@ export function computeMetrics(tweets, examples, { since = 0, now = Date.now() }
   return { totals, byDay, byHour, accounts, bringers, mechanisms, topics, targets, sites, where, engagement, recent };
 }
 
-// Gasto en Jev del período: por día y por sitio, y a cuánto da por mes a este ritmo.
+// Gasto en Jev del período: por minuto, hora o día (unit) y por sitio, y a cuánto da por mes.
 // Cada post guarda su parte de los tokens de la consulta en la que fue (jevTokens) y cuándo
 // (jevAt). Los analizados antes de que se guardara eso se estiman con legacyPerPost.
-export function computeSpend(tweets, { since = 0, now = Date.now(), legacyPerPost = 840, pricePerM = 0.042 } = {}) {
+const UNIT_MS = { minute: 60e3, hour: 3600e3, day: DAY_MS };
+const MAX_BUCKETS = { minute: 60, hour: 7 * 24, day: 31 };
+function floorTo(ts, unit) {
+  const d = new Date(ts);
+  if (unit === 'day') d.setHours(0, 0, 0, 0);
+  else if (unit === 'hour') d.setMinutes(0, 0, 0);
+  else d.setSeconds(0, 0);
+  return d.getTime();
+}
+// El siguiente intervalo (los días, por el calendario: no siempre duran 24 h)
+const nextOf = (t, unit) => (unit === 'day' ? floorTo(t + 1.5 * DAY_MS, 'day') : t + UNIT_MS[unit]);
+
+export function computeSpend(tweets, { since = 0, now = Date.now(), legacyPerPost = 840, pricePerM = 0.042, unit = 'day' } = {}) {
   const usd = (tokens) => (tokens / 1e6) * pricePerM;
   const rows = [];
   for (const t of tweets) {
@@ -286,22 +298,21 @@ export function computeSpend(tweets, { since = 0, now = Date.now(), legacyPerPos
     if (r.estimated) total.estimated++;
   }
   total.usd = usd(total.tokens);
-  if (!rows.length) return { total, byDay: [], bySite: [], monthlyUsd: 0, perPost: 0 };
+  if (!rows.length) return { total, unit, series: [], bySite: [], monthlyUsd: 0, perPost: 0 };
 
-  // Por día: todos los días del período (los vacíos también); con «todo», desde el primero con gasto
+  // Todos los intervalos del período (los vacíos también); con «todo», desde el primero con gasto.
+  // Hasta 60 minutos, 7 días de horas o 31 días.
   const first = rows.reduce((m, r) => Math.min(m, r.at), Infinity);
-  const start = new Date(since || first);
-  start.setHours(0, 0, 0, 0);
-  const days = new Map();
-  for (let t = start.getTime(); t <= now; t += DAY_MS) days.set(dayKey(t), { day: dayKey(t), ts: t, tokens: 0, posts: 0, estimated: 0 });
+  const buckets = new Map();
+  for (let t = floorTo(since || first, unit); t <= now; t = nextOf(t, unit)) buckets.set(t, { ts: t, tokens: 0, posts: 0, estimated: 0 });
   for (const r of rows) {
-    const d = days.get(dayKey(r.at));
-    if (!d) continue;
-    d.tokens += r.tokens;
-    d.posts++;
-    if (r.estimated) d.estimated++;
+    const b = buckets.get(floorTo(r.at, unit));
+    if (!b) continue;
+    b.tokens += r.tokens;
+    b.posts++;
+    if (r.estimated) b.estimated++;
   }
-  const byDay = [...days.values()].slice(-31).map((d) => ({ ...d, usd: usd(d.tokens) }));
+  const series = [...buckets.values()].slice(-MAX_BUCKETS[unit]).map((b) => ({ ...b, usd: usd(b.tokens) }));
 
   const sites = new Map();
   for (const r of rows) {
@@ -317,5 +328,5 @@ export function computeSpend(tweets, { since = 0, now = Date.now(), legacyPerPos
   const from = new Date(Math.max(since, first));
   from.setHours(0, 0, 0, 0);
   const elapsedDays = Math.max(1, (now - from.getTime()) / DAY_MS);
-  return { total, byDay, bySite, monthlyUsd: (total.usd / elapsedDays) * 30, perPost: total.tokens / total.posts };
+  return { total, unit, series, bySite, monthlyUsd: (total.usd / elapsedDays) * 30, perPost: total.tokens / total.posts };
 }

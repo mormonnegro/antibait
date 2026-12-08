@@ -59,7 +59,7 @@ Después de cambiar código: `npm run build` y el botón ↻ de la extensión en
 
 ## Panel de métricas
 
-Desde el popup (**📊 Ver panel**) o desde Ajustes. Filtrable por hoy / 7 días / 30 días / todo:
+Desde el popup (**📊 Ver panel**) o desde Ajustes. Filtrable por última hora / hoy / 7 días / 30 días / todo:
 
 - **Qué parte de lo que ves es bait**, por día y por hora.
 - **Cuentas con más bait**: cuántos, qué porcentaje de lo que publican, su táctica y tema principal (en X `@cuenta`, en Reddit `u/usuario`, en diarios y buscadores el dominio).
@@ -68,7 +68,7 @@ Desde el popup (**📊 Ver panel**) o desde Ajustes. Filtrable por hoy / 7 días
 - **Quién te lo trae al feed**: cuentas que seguís y repostean ragebait de otros.
 - **El ratio** (X): respuestas por cada 100 likes del bait vs. el resto (leído de los botones de cada tweet).
 - **Dónde aparece en X**: inicio, respuestas, búsqueda, perfiles.
-- **Gasto en Jev**: cuánto gastaste por día y en qué sitio, y a cuánto da por mes a este ritmo. Cada post guarda su parte de la consulta en la que fue; los analizados antes de la 0.2 se estiman con el promedio de entonces.
+- **Gasto en Jev**: cuánto gastaste y en qué sitio, y a cuánto da por mes a este ritmo. El detalle sigue al período: minuto a minuto en la última hora (se actualiza solo cada 20 segundos), por hora en hoy y 7 días, por día en 30 días y todo. Cada post guarda su parte de la consulta en la que fue; los analizados antes de la 0.2 se estiman con el promedio de entonces.
 - **Tu filtro**: cuánto coincidió con tus marcas, errores corregidos, lo que se le escapó.
 - **Lo último** que ocultó o marcaste, con link al post en su sitio.
 

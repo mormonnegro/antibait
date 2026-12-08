@@ -6,14 +6,16 @@ const DAY = 864e5;
 const nf = new Intl.NumberFormat('es-AR');
 const compact = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFractionDigits: 1 });
 const pct = (x, digits = 0) => new Intl.NumberFormat('es-AR', { style: 'percent', maximumFractionDigits: digits }).format(x);
-const usd = (x) => (x > 0 && x < 0.00005 ? 'menos de US$ 0,0001' : `US$ ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: x < 1 ? 4 : 2 }).format(x)}`);
+const usd = (x, tiny = 'menos de US$ 0,0001') => (x > 0 && x < 0.00005 ? tiny : `US$ ${new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: x < 1 ? 4 : 2 }).format(x)}`);
 const startOfDay = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
+// spend: de a cuánto se agrupa el gráfico de gasto en cada período
 const PERIODS = {
-  hoy: { label: 'hoy', since: () => startOfDay(Date.now()) },
-  '7d': { label: 'en los últimos 7 días', since: () => startOfDay(Date.now() - 6 * DAY) },
-  '30d': { label: 'en los últimos 30 días', since: () => startOfDay(Date.now() - 29 * DAY) },
-  todo: { label: 'desde que usás Antibait', since: () => 0 },
+  '1h': { label: 'en la última hora', since: () => Date.now() - 3600e3, spend: 'minute' },
+  hoy: { label: 'hoy', since: () => startOfDay(Date.now()), spend: 'hour' },
+  '7d': { label: 'en los últimos 7 días', since: () => startOfDay(Date.now() - 6 * DAY), spend: 'hour' },
+  '30d': { label: 'en los últimos 30 días', since: () => startOfDay(Date.now() - 29 * DAY), spend: 'day' },
+  todo: { label: 'desde que usás Antibait', since: () => 0, spend: 'day' },
 };
 let period = PERIODS[localStorage.getItem('ab-period')] ? localStorage.getItem('ab-period') : '7d';
 
@@ -107,7 +109,7 @@ function niceMax(v) {
 
 // Columnas (una serie: el bait, o el gasto con tone 'spend'). Cada columna tiene su zona de
 // hover/foco más grande que la marca. Con nice/tick se usa para montos chicos (no cantidades).
-function columns(items, { value, xLabel, labelEvery, tipValue, tipLabel, ariaLabel, nice, tick = compact.format, padL = 34, tone }) {
+function columns(items, { value, xLabel, labelEvery, labelAt, tipValue, tipLabel, ariaLabel, nice, tick = compact.format, padL = 34, tone }) {
   const div = el('div', { class: `cols${tone ? ` ${tone}` : ''}` });
   const draw = (W) => {
     if (!W) return;
@@ -125,7 +127,8 @@ function columns(items, { value, xLabel, labelEvery, tipValue, tipLabel, ariaLab
       svg.append(sv('text', { class: 'tick', x: pad.l - 8, y: y(t) + 4, 'text-anchor': 'end' }, tick(t)));
     }
     const band = plotW / items.length;
-    const colW = Math.min(24, Math.max(3, band * 0.62));
+    // Columnas finas cuando son muchas (168 horas): siempre queda un espacio de 2 px entre ellas
+    const colW = Math.min(24, Math.max(2, Math.min(band * 0.62, band - 2)));
     const every = labelEvery ?? Math.max(1, Math.ceil(items.length / Math.max(1, Math.floor(plotW / 46))));
     items.forEach((it, i) => {
       const v = vals[i];
@@ -141,7 +144,7 @@ function columns(items, { value, xLabel, labelEvery, tipValue, tipLabel, ariaLab
         const r = Math.min(4, colW / 2, h);
         svg.append(sv('path', { class: 'col', d: `M${x},${base}V${top + r}Q${x},${top} ${x + r},${top}H${x + colW - r}Q${x + colW},${top} ${x + colW},${top + r}V${base}Z` }));
       } else svg.append(sv('g'));
-      if (i % every === 0) svg.append(sv('text', { class: 'tick', x: x0 + band / 2, y: H - 6, 'text-anchor': 'middle' }, xLabel(it)));
+      if (labelAt ? labelAt(it, i) : i % every === 0) svg.append(sv('text', { class: 'tick', x: x0 + band / 2, y: H - 6, 'text-anchor': 'middle' }, xLabel(it)));
     });
     svg.append(sv('line', { class: 'baseline', x1: pad.l, x2: W - pad.r, y1: pad.t + plotH, y2: pad.t + plotH }));
     div.replaceChildren(svg);
@@ -182,27 +185,69 @@ function sectionDays(m) {
   ]));
 }
 
-// Gasto en Jev: por día (columnas azules, para no confundirlo con el bait) y por sitio.
+// Gasto en Jev (columnas azules, para no confundirlo con el bait) y por sitio. El detalle sigue
+// al período elegido arriba: la última hora por minuto, hoy y 7 días por hora, el resto por día.
+const clock = new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const SPEND_UNITS = {
+  minute: {
+    name: 'Minuto',
+    per: 'por minuto',
+    at: (b) => new Date(b.ts).getMinutes() % 10 === 0, // 10:00, 10:10…
+    x: (b) => clock.format(b.ts),
+    when: (b) => `${clock.format(b.ts)} h`,
+  },
+  hour: {
+    name: 'Hora',
+    per: 'por hora',
+    // hoy: una marca cada 3 horas; 7 días: una por día, a la medianoche
+    at: (b, n) => { const h = new Date(b.ts).getHours(); return n > 48 ? h === 0 : h % 3 === 0; },
+    x: (b, n) => (n > 48 ? weekday.format(b.ts) : `${new Date(b.ts).getHours()} h`),
+    when: (b) => { const h = new Date(b.ts).getHours(); return `${longDay.format(b.ts)}, de ${h} a ${h + 1} h`; },
+  },
+  day: {
+    name: 'Día',
+    per: 'por día',
+    x: (b) => weekday.format(b.ts),
+    when: (b) => longDay.format(b.ts),
+  },
+};
+
 function sectionSpend(sp, p) {
   if (!sp.total.posts) return card('Gasto en Jev', null, empty(`No hubo consultas a Jev ${p.label}.`), { wide: true });
-  const tipValue = (d) => usd(d.usd);
-  const tipLabel = (d) => `${longDay.format(d.ts)} · ${nf.format(d.posts)} posts · ${compact.format(Math.round(d.tokens))} tokens${d.estimated ? ' · estimado' : ''}`;
-  const sub = `${usd(sp.total.usd)} ${p.label} en ${nf.format(sp.total.posts)} posts. A este ritmo, unos ${usd(sp.monthlyUsd)} por mes.`;
-  const notes = [`En dólares. Promedio: ${nf.format(Math.round(sp.perPost))} tokens por post.`];
+  const u = SPEND_UNITS[sp.unit];
+  const n = sp.series.length;
+  const tipValue = (b) => (b.posts ? usd(b.usd) : 'Sin consultas');
+  const tipLabel = (b) => `${u.when(b)} · ${nf.format(b.posts)} posts · ${compact.format(Math.round(b.tokens))} tokens${b.estimated ? ' · estimado' : ''}`;
+  const rate = sp.unit === 'minute' ? '' : ` A este ritmo, unos ${usd(sp.monthlyUsd)} por mes.`;
+  const sub = `${usd(sp.total.usd)} ${p.label} en ${nf.format(sp.total.posts)} posts.${rate}`;
+  const notes = [`En dólares, ${u.per}. Promedio: ${nf.format(Math.round(sp.perPost))} tokens por post.`];
   if (sp.total.estimated) notes.push(`${nf.format(sp.total.estimated)} posts analizados antes de que se guardara el gasto de cada uno están estimados con el promedio de entonces.`);
+  // En la tabla, con minutos u horas, solo los intervalos en que hubo gasto
+  const rows = sp.unit === 'day' ? sp.series : sp.series.filter((b) => b.posts);
   const top = sp.bySite[0]?.tokens || 1;
   return card('Gasto en Jev', sub, el('div', { class: 'spend-grid' }, [
     el('div', {}, [
-      columns(sp.byDay, { value: (d) => d.usd, xLabel: (d) => weekday.format(d.ts), tipValue, tipLabel, ariaLabel: 'Gasto en Jev por día, en dólares', nice: niceUp, tick: (v) => money.format(v), padL: 48, tone: 'spend' }),
+      columns(sp.series, {
+        value: (b) => b.usd,
+        xLabel: (b) => u.x(b, n),
+        labelAt: u.at ? (b) => u.at(b, n) : undefined,
+        tipValue,
+        tipLabel,
+        ariaLabel: `Gasto en Jev ${u.per}, en dólares`,
+        nice: niceUp,
+        tick: (v) => money.format(v),
+        padL: 48,
+        tone: 'spend',
+      }),
       el('p', { class: 'note', text: notes.join(' ') }),
-      tableView(['Día', 'Gasto', 'Posts', 'Tokens'], sp.byDay.map((d) => [longDay.format(d.ts) + (d.estimated ? ' (estimado)' : ''), usd(d.usd), nf.format(d.posts), nf.format(Math.round(d.tokens))])),
+      tableView([u.name, 'Gasto', 'Posts', 'Tokens'], rows.map((b) => [u.when(b) + (b.estimated ? ' (estimado)' : ''), usd(b.usd), nf.format(b.posts), nf.format(Math.round(b.tokens))])),
     ]),
-    el('div', {}, [
+    el('div', { class: 'spend-side' }, [
       el('h3', { class: 'mini', text: 'Por sitio' }),
       hbars(sp.bySite.slice(0, 6).map((x) => ({
         label: x.site,
         frac: x.tokens / top,
-        valueText: usd(x.usd),
+        valueText: usd(x.usd, '< US$ 0,0001'),
         extra: pct(x.share),
         tipValue: usd(x.usd),
         tipLabel: `${x.site} · ${nf.format(x.posts)} posts · ${pct(x.share)} del gasto`,
@@ -441,7 +486,7 @@ async function load() {
     const since = PERIODS[period].since();
     const now = Date.now();
     const st = stats?.error ? null : stats;
-    const sp = computeSpend(tweets, { since, now, legacyPerPost: st?.legacyPerPost ?? 840, pricePerM: st?.pricePerM ?? 0.042 });
+    const sp = computeSpend(tweets, { since, now, unit: PERIODS[period].spend, legacyPerPost: st?.legacyPerPost ?? 840, pricePerM: st?.pricePerM ?? 0.042 });
     render(computeMetrics(tweets, examples, { since, now }), st, sp);
     document.getElementById('updated').textContent = `Actualizado ${new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}`;
   } catch (e) {

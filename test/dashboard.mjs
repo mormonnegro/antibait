@@ -197,6 +197,38 @@ await page.waitForTimeout(400);
 const heroHoy = await page.locator('.hero-text').innerText().catch(() => '');
 check(/hoy/.test(heroHoy) || (await page.locator('.card h2').first().innerText()) === 'Todavía no hay datos', `filtro "Hoy": ${heroHoy.slice(0, 80)}`);
 
+// El detalle del gasto sigue al período: hoy por hora, la última hora por minuto
+const spendBars = () => spendCard.locator('.cols.spend .hit').count();
+const spendLabels = () => spendCard.locator('.cols.spend text.tick[text-anchor="middle"]').allTextContents();
+const hoursToday = new Date().getHours() + 1;
+const hoyBars = await spendBars();
+const hoyLabels = await spendLabels();
+check(hoyBars === hoursToday && hoyLabels.every((l) => /^\d+ h$/.test(l)) && /por hora/.test(await spendCard.locator('.note').innerText()),
+  `gasto de hoy, por hora: ${hoyBars} columnas (${hoursToday} horas), marcas ${hoyLabels.join(' ')}`);
+await spendCard.screenshot({ path: '/tmp/antibait-panel-gasto-hoy.png' });
+// los montos de «Por sitio» entran en la tarjeta
+const sideOverflow = await spendCard.locator('.spend-side').evaluate((side) => { const r = side.getBoundingClientRect(); return [...side.querySelectorAll('.hb-value')].some((v) => v.getBoundingClientRect().right > r.right + 1); });
+check(!sideOverflow, 'montos por sitio dentro de la tarjeta (hoy, con «< US$ 0,0001»)');
+await page.locator('[data-period="1h"]').click();
+await page.waitForTimeout(400);
+const minBars = await spendBars();
+const minLabels = await spendLabels();
+const minSub = await spendCard.locator('.sub').innerText();
+check(minBars === 60 && minLabels.every((l) => /^\d{2}:\d0$/.test(l)) && /en la última hora/.test(minSub) && !/por mes/.test(minSub),
+  `gasto de la última hora, por minuto: ${minBars} columnas, marcas ${minLabels.join(' ')} · "${minSub}"`);
+await spendCard.hover();
+// el minuto con más gasto (la columna más alta)
+const tallest = await spendCard.locator('.cols.spend .hit').evaluateAll((hs) => { const h = (x) => (x.nextElementSibling?.classList.contains('col') ? x.nextElementSibling.getBBox().height : 0); return hs.reduce((best, x, i) => (h(x) > h(hs[best]) ? i : best), 0); });
+await spendCard.locator('.cols.spend .hit').nth(tallest).hover();
+await page.waitForTimeout(150);
+const minTip = await page.locator('#tip').innerText();
+check(/^US\$|^menos de/.test(minTip) && /\d{2}:\d{2} h · [1-9]\d* posts/.test(minTip), `tooltip de un minuto: "${minTip.replace(/\n/g, ' | ')}"`);
+await spendCard.locator('.cols.spend .hit').nth(tallest === 0 ? 1 : 0).hover();
+await page.waitForTimeout(150);
+const emptyTip = await page.locator('#tip').innerText();
+check(/^Sin consultas|^US\$|^menos de/.test(emptyTip), `tooltip de otro minuto: "${emptyTip.replace(/\n/g, ' | ')}"`);
+await spendCard.screenshot({ path: '/tmp/antibait-panel-gasto-1h.png' });
+
 // ancho angosto
 await page.setViewportSize({ width: 420, height: 900 });
 await page.locator('[data-period="7d"]').click();

@@ -114,13 +114,39 @@ test('gasto en Jev: por día, por sitio, estimado lo viejo y a cuánto da por me
   assert.equal(sp.total.tokens, 1800);
   assert.equal(sp.total.estimated, 1);
   assert.ok(Math.abs(sp.total.usd - (1800 / 1e6) * 0.042) < 1e-12);
-  assert.equal(sp.byDay.length, 3); // los tres días del período, aunque uno esté vacío
-  const today = sp.byDay.at(-1);
+  assert.equal(sp.unit, 'day');
+  assert.equal(sp.series.length, 3); // los tres días del período, aunque uno esté vacío
+  const today = sp.series.at(-1);
   assert.deepEqual([today.tokens, today.posts, today.estimated], [1000, 2, 0]);
-  assert.equal(sp.byDay.at(-2).estimated, 1);
+  assert.equal(sp.series.at(-2).estimated, 1);
   assert.deepEqual(sp.bySite.map((s) => s.site), ['x.com', 'diario.example']); // ordenados por gasto (x.com: 600 + 800 estimado)
   assert.ok(sp.monthlyUsd > sp.total.usd);
   assert.equal(sp.perPost, 600);
   // sin consultas
   assert.equal(computeSpend([{ id: 'z', ts: NOW, jev: null }], { now: NOW }).total.posts, 0);
+});
+
+test('gasto en Jev por hora y por minuto', () => {
+  const M = 60 * 1000;
+  const rows = [
+    { id: 'a', ts: NOW - 5 * M, jev: jevCalm(), jevTokens: 300, jevAt: NOW - 5 * M },
+    { id: 'b', ts: NOW - 5 * M + 20e3, jev: jevCalm(), jevTokens: 200, jevAt: NOW - 5 * M + 20e3 }, // mismo minuto
+    { id: 'c', ts: NOW - 3 * H, jev: jevCalm(), jevTokens: 500, jevAt: NOW - 3 * H },
+  ];
+  // Hoy por hora: desde la medianoche hasta la hora actual (NOW es a las 18:00 → 19 horas)
+  const today = new Date(NOW);
+  today.setHours(0, 0, 0, 0);
+  const byHour = computeSpend(rows, { since: today.getTime(), now: NOW, unit: 'hour' });
+  assert.equal(byHour.series.length, 19);
+  assert.equal(new Date(byHour.series[0].ts).getHours(), 0);
+  assert.equal(byHour.series.find((b) => new Date(b.ts).getHours() === 15).tokens, 500);
+  assert.equal(byHour.series.find((b) => new Date(b.ts).getHours() === 17).tokens, 500); // 17:55 y 17:55:20
+  // Última hora por minuto: 60 columnas, las dos de 17:55 juntas, la de hace 3 h afuera
+  const byMin = computeSpend(rows, { since: NOW - H, now: NOW, unit: 'minute' });
+  assert.equal(byMin.series.length, 60);
+  assert.equal(byMin.total.posts, 2);
+  const m55 = byMin.series.find((b) => new Date(b.ts).getMinutes() === 55);
+  assert.deepEqual([m55.posts, m55.tokens], [2, 500]);
+  // 7 días por hora: como mucho 168 columnas
+  assert.ok(computeSpend(rows, { since: NOW - 6 * 24 * H, now: NOW, unit: 'hour' }).series.length <= 168);
 });
