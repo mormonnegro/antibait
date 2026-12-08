@@ -76,3 +76,26 @@ test('sin datos', () => {
   assert.deepEqual(m.byDay, []);
   assert.equal(m.engagement.multiplier, null);
 });
+
+test('varios sitios: desglose por sitio, secciones solo de X y links de cada sitio', () => {
+  const rows = [
+    tw({ author: '@enojon', hidden: true, jev: jevRage('anger') }), // fila vieja: sin site → X
+    tw({ author: '@tranqui', jev: jevCalm() }),
+    tw({ id: 'web:a', site: 'reddit.com', kind: 'comment', author: 'u/troll', authorUrl: 'https://www.reddit.com/user/troll/', url: 'https://www.reddit.com/r/x/comments/1/', hidden: true, jev: jevRage('contempt'), where: undefined }),
+    tw({ id: 'web:b', site: 'reddit.com', kind: 'post', author: 'u/otro', jev: jevCalm(), where: undefined }),
+    tw({ id: 'web:c', site: 'infobae.com', kind: 'headline', author: 'infobae.com', authorUrl: 'https://infobae.com/', url: 'https://www.infobae.com/nota/1', hidden: true, jev: { ...jevCalm(), clickbait: 0.95 }, where: undefined }),
+  ];
+  const m = computeMetrics(rows, [], { now: NOW });
+  assert.deepEqual(m.sites.map((s) => [s.key, s.seen, s.rage]), [['x.com', 2, 1], ['reddit.com', 2, 1], ['infobae.com', 1, 1]]);
+  // «dónde aparece» es de X: no mete las filas de otros sitios en «otro»
+  assert.equal(m.where.reduce((a, w) => a + w.seen, 0), 2);
+  assert.ok(m.mechanisms.some((x) => x.key === 'clickbait'));
+  const acc = Object.fromEntries(m.accounts.map((a) => [a.author, a]));
+  assert.equal(acc['@enojon'].url, 'https://x.com/enojon');
+  assert.equal(acc['u/troll'].url, 'https://www.reddit.com/user/troll/');
+  assert.equal(acc['u/troll'].site, 'reddit.com');
+  const rec = Object.fromEntries(m.recent.map((r) => [r.author, r]));
+  assert.match(rec['@enojon'].url, /^https:\/\/x\.com\/enojon\/status\/\d+$/);
+  assert.equal(rec['infobae.com'].url, 'https://www.infobae.com/nota/1');
+  assert.equal(rec['infobae.com'].kind, 'headline');
+});

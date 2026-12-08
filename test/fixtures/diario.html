@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Diario Ejemplo</title>
+    <style>
+      body { margin: 0; font-family: Georgia, serif; background: #fff; color: #111; }
+      nav, footer { padding: 12px 16px; background: #f2f2f2; }
+      nav a, footer a { margin-right: 14px; }
+      .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; padding: 16px; }
+      .nota { border: 1px solid #ddd; padding: 12px; }
+      .nota a { color: inherit; text-decoration: none; }
+      .mas { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+      .mas-leida { display: block; padding: 10px; border: 1px solid #ddd; color: inherit; text-decoration: none; }
+      .cuerpo { padding: 16px; max-width: 640px; }
+      /* Fila de tarjetas cuyo ancho depende del contenido (como la portada de Infobae) */
+      .fila { display: flex; gap: 16px; padding: 16px; }
+      .fila-nota { border-bottom: 1px solid #ddd; padding-bottom: 8px; }
+      .fila-nota a { color: inherit; text-decoration: none; }
+      .foto { width: 120px; height: 70px; background: #bbb; }
+      .foto.ancha { width: 380px; height: 200px; }
+      /* Lista de videos: cada uno con la miniatura al lado del texto (como YouTube) */
+      .video { display: flex; gap: 12px; margin: 10px 16px; }
+      .miniatura { display: block; flex: none; width: 160px; height: 90px; background: #888; }
+      .info a { color: inherit; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/politica">Política nacional e internacional</a>
+        <a href="/economia">Economía, finanzas y mercados</a>
+        <a href="/sociedad">Sociedad, cultura y espectáculos</a>
+      </nav>
+    </header>
+    <main>
+      <section class="grid" id="portada">
+        <article class="nota" id="n1"><a href="/nota/1"><h2>El Congreso aprobó el presupuesto 2027 tras una sesión de catorce horas</h2></a><p class="bajada">La votación en particular sigue mañana con los artículos más discutidos.</p><span class="hora">hace 2 h</span></article>
+        <article class="nota" id="n2"><a href="/nota/2"><h2>Los parásitos de siempre vuelven a reírse de todos los que trabajan</h2></a><p class="bajada">Una opinión que no deja a nadie afuera.</p><span class="hora">hace 3 h</span></article>
+        <article class="nota" id="n3"><a href="/nota/3"><h2>Pronóstico extendido: semana templada con lluvias aisladas el jueves</h2></a><p class="bajada">Las máximas rondarán los 24 grados.</p><span class="hora">hace 4 h</span></article>
+        <article class="nota" id="n4"><a href="/nota/4"><h2>Abrió una biblioteca popular en Boedo con cinco mil libros donados</h2></a><p class="bajada">La armaron los vecinos en un local que estaba vacío.</p><span class="hora">hace 5 h</span></article>
+      </section>
+      <section class="mas" id="mas-leidas">
+        <a class="mas-leida" id="n5" href="/nota/5"><span class="n">1</span> <span class="t">No vas a creer lo que dijo el ministro sobre las jubilaciones</span></a>
+        <a class="mas-leida" id="n6" href="/nota/6"><span class="n">2</span> <span class="t">Cómo preparar un guiso de lentejas rendidor para toda la semana</span></a>
+        <a class="mas-leida" id="n7" href="/nota/7"><span class="n">3</span> <span class="t">Las tasas de interés bajaron por tercer mes consecutivo según el Central</span></a>
+      </section>
+      <section class="fila" id="fila">
+        <article class="fila-nota" id="f1"><a href="/nota/11"><div class="foto"></div><h3>Demandan a la junta de una empresa tecnológica por restituir a su fundador</h3></a><p class="firma">Por Redacción</p></article>
+        <article class="fila-nota" id="f2"><a href="/nota/12"><div class="foto ancha"></div><h3>Una vergüenza: los payasos de siempre se burlan otra vez de los jubilados</h3></a><p class="firma">Por Opinión</p></article>
+        <article class="fila-nota" id="f3"><a href="/nota/13"><div class="foto"></div><h3>Una diseñadora explicó los detalles del vestido que usó en la Fórmula 1</h3></a><p class="firma">Por Moda</p></article>
+      </section>
+      <section class="videos" id="videos">
+        <div class="video" id="v1"><a class="miniatura" href="/watch?v=1"></a><div class="info"><a href="/watch?v=1"><h3>Probé la comida más cara del mundo y lo que pasó después te sorprenderá</h3></a><a href="/@canal_uno">Canal Uno</a><div>189 K visualizaciones · hace 10 h</div></div></div>
+        <div class="video" id="v2"><a class="miniatura" href="/watch?v=2"></a><div class="info"><a href="/watch?v=2"><h3>Cómo arreglar una canilla que gotea en cinco minutos y sin herramientas raras</h3></a><a href="/@hogar">Hogar</a><div>12 K visualizaciones · hace 2 días</div></div></div>
+        <div class="video" id="v3"><a class="miniatura" href="/watch?v=3"></a><div class="info"><a href="/watch?v=3"><h3>Recorrido por la Quebrada de Humahuaca en bicicleta durante una semana</h3></a><a href="/@viajes">Viajes</a><div>40 K visualizaciones · hace 1 semana</div></div></div>
+      </section>
+      <article class="cuerpo" id="nota-abierta">
+        <h1>Una nota larga que estás leyendo</h1>
+        <p>El primer párrafo de la nota tiene <a href="/tema/presupuesto">un link al tema</a> y bastante texto para pasar el mínimo.</p>
+        <p>El segundo párrafo también tiene <a href="/tema/congreso">otro link</a> y sigue contando lo que pasó en la sesión.</p>
+        <p>El tercer párrafo cierra con <a href="/tema/economia">un tercer link</a> y una conclusión sobre lo que viene.</p>
+        <p>Y un cuarto párrafo, para que haya muchos bloques iguales con texto y links adentro.</p>
+      </article>
+    </main>
+    <footer>
+      <a href="/contacto">Contacto con la redacción del diario</a>
+      <a href="/publicidad">Publicidad y avisos clasificados</a>
+      <a href="/terminos">Términos y condiciones de uso del sitio</a>
+    </footer>
+  </body>
+</html>

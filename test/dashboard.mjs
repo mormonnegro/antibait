@@ -1,12 +1,15 @@
 // Carga la extensión, llena IndexedDB con ~600 tweets simulados de 10 días y saca capturas del panel.
 // Uso: npm run build && node test/dashboard.mjs   (capturas en /tmp/antibait-panel-*.png)
-import { rmSync } from 'node:fs';
+// Con LANDING_IMG=site/public/img además guarda recortes en alta resolución para la landing.
+import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { DATA } from './fixtures/tweets-es.mjs';
 
 const DIST = path.resolve('dist');
 const PROFILE = '/tmp/antibait-panel-profile';
+const LANDING_IMG = process.env.LANDING_IMG;
+if (LANDING_IMG) mkdirSync(LANDING_IMG, { recursive: true });
 rmSync(PROFILE, { recursive: true, force: true });
 
 // ---------- datos simulados (deterministas)
@@ -58,10 +61,34 @@ for (let i = 0; i < 620; i++) {
   if (rnd() < 0.06) examples.push({ id, text: tweets.at(-1).text, author: `@${user}`, label: rage ? 1 : 0, ts: ts + 5000, jev, emb: null });
   if (hidden && !rage && rnd() < 0.5) examples.push({ id, text: tweets.at(-1).text, author: `@${user}`, label: 0, ts: ts + 5000, jev, emb: null });
 }
+// Fuera de X (después del bucle, para no cambiar los datos de X de las capturas de la landing)
+const WEB = [
+  ['reddit.com', 'comment', () => `u/${pick(['mate_amargo', 'el_tano', 'gorrion88', 'nadie_sabe'])}`, 0.3],
+  ['noticias.example', 'headline', () => 'noticias.example', 0.35],
+  ['diario.example', 'headline', () => 'diario.example', 0.4],
+  ['youtube.com', 'headline', () => `@${pick(['canal_noticias', 'reacciones_ya', 'cocina_facil'])}`, 0.25],
+];
+for (let i = 0; i < 120; i++) {
+  const [site, kind, authorOf, propensity] = pick(WEB);
+  const topic = pick(Object.keys(TARGETS));
+  const ts = NOW - Math.floor(rnd() * 9 * DAY) - 60e3;
+  const rage = rnd() < propensity;
+  const lure = kind === 'headline' && rage && rnd() < 0.5; // la mitad del bait de titulares es clickbait
+  const jev = rage && !lure
+    ? { anger: 0.7 + rnd() * 0.25, contempt: 0.5 + rnd() * 0.4, badFaith: 0.4 + rnd() * 0.5, bait: 0.4 + rnd() * 0.5, topic, target: TARGETS[topic] }
+    : { anger: rnd() * 0.2, contempt: rnd() * 0.1, badFaith: rnd() * 0.1, bait: rnd() * 0.2, topic, target: 'nadie' };
+  if (kind === 'headline') jev.clickbait = lure ? 0.85 + rnd() * 0.12 : rnd() * 0.2;
+  const p = rage ? 0.7 + rnd() * 0.28 : rnd() * 0.5;
+  const id = `web:${site}:${i}`;
+  tweets.push({
+    id, site, kind, author: authorOf(), text: textsFor(topic, rage && !lure), ts, lastSeen: ts + 1000, jev, jevSig: `v2|jev-latest||${kind}`,
+    prior: p, p, hidden: p >= 0.65, counted: true, countedHidden: p >= 0.65, url: `https://${site}/nota/${i}`, revealed: 0,
+  });
+}
 
 // ---------- navegador
 const ctx = await chromium.launchPersistentContext(PROFILE, {
-  channel: 'chromium', headless: true, viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1,
+  channel: 'chromium', headless: true, viewport: { width: 1280, height: 900 }, deviceScaleFactor: LANDING_IMG ? 2 : 1,
   args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
 });
 const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
@@ -103,12 +130,31 @@ for (const scheme of ['light', 'dark']) {
   await page.waitForSelector('.hero-value');
   await page.waitForTimeout(300);
   await page.screenshot({ path: `/tmp/antibait-panel-${scheme}.png`, fullPage: true });
+  if (LANDING_IMG) {
+    // Recortes: resumen (encabezado + números + primeros gráficos), cuentas y tipos
+    const clips = await page.evaluate(() => {
+      const card = (title) => [...document.querySelectorAll('.card')].find((c) => c.querySelector('h2')?.textContent.trim() === title).getBoundingClientRect();
+      const app = document.getElementById('app').getBoundingClientRect();
+      const pad = 20; // a los costados
+      const padY = 6; // arriba y abajo: menos que el espacio entre tarjetas, para no agarrar la vecina
+      const box = (top, bottom) => ({ x: app.left - pad, y: Math.max(0, top - padY) + scrollY, width: app.width + pad * 2, height: bottom - Math.max(0, top - padY) + padY });
+      return {
+        resumen: box(0, card('Bait por día').bottom),
+        cuentas: box(card('Cuentas con más bait').top, card('Cuentas con más bait').bottom),
+        tipos: box(card('Qué tipo de bait').top, Math.max(card('Qué tipo de bait').bottom, card('A quién apunta').bottom)),
+        sitios: box(card('En qué sitios').top, card('En qué sitios').bottom),
+      };
+    });
+    for (const [name, clip] of Object.entries(clips)) {
+      await page.screenshot({ path: `${LANDING_IMG}/panel-${name}-${scheme}.png`, clip, fullPage: true });
+    }
+  }
 }
 
 const hero = await page.locator('.hero-value').innerText();
 check(/%/.test(hero), `número principal: ${hero}`);
 const sections = await page.locator('.card h2').allInnerTexts();
-check(sections.length >= 11, `secciones: ${sections.join(' · ')}`);
+check(sections.length >= 12 && sections.includes('En qué sitios') && sections.includes('Dónde aparece en X'), `secciones: ${sections.join(' · ')}`);
 const emptyCount = await page.locator('.card .empty').count();
 check(emptyCount === 0, `ninguna sección vacía con estos datos (${emptyCount})`);
 const firstAccount = await page.locator('.card.wide table tbody tr').first().innerText();
@@ -122,7 +168,7 @@ const hit = page.locator('.cols .hit').nth(5);
 await hit.hover();
 await page.waitForTimeout(150);
 const tipText = await page.locator('#tip').innerText();
-check(/ragebait/.test(tipText), `tooltip: "${tipText.replace(/\n/g, ' | ')}"`);
+check(/bait/.test(tipText), `tooltip: "${tipText.replace(/\n/g, ' | ')}"`);
 await page.screenshot({ path: '/tmp/antibait-panel-hover.png', clip: { x: 0, y: 0, width: 1280, height: 900 } });
 
 // cambiar período

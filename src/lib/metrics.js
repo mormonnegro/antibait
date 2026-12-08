@@ -1,6 +1,6 @@
 // Métricas del panel. Función pura sobre las filas de IndexedDB (testeable con node).
 //
-// Qué cuenta como ragebait para el panel:
+// Qué cuenta como bait (ragebait o clickbait) para el panel:
 //   - lo que marcaste 🚫 (siempre), nunca lo que marcaste 👍;
 //   - si no lo marcaste, lo que el filtro decidió ocultar la última vez que lo vio.
 
@@ -9,6 +9,7 @@ export const MECHANISMS = {
   contempt: 'Desprecio o insulto',
   badFaith: 'Mala fe',
   bait: 'Cebo de interacción',
+  clickbait: 'Clickbait',
   custom: 'Tu definición',
 };
 export const TOPIC_LABELS = {
@@ -33,7 +34,7 @@ export const TARGET_LABELS = {
 };
 export const WHERE_LABELS = {
   inicio: 'Inicio',
-  respuestas: 'Respuestas de un tweet',
+  respuestas: 'Respuestas de un post',
   busqueda: 'Búsqueda y Explorar',
   perfil: 'Perfiles',
   listas: 'Listas',
@@ -76,6 +77,22 @@ function countBy(list, keyFn) {
 
 const top = (map) => [...map.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 
+// Las filas viejas (antes de los demás sitios) son todas de X.
+export const siteOf = (r) => (r.site === 'twitter.com' ? 'x.com' : r.site ?? 'x.com');
+
+// Link a la cuenta: el que guardó el content script, o el perfil de X para las filas viejas.
+export function authorUrlOf(r) {
+  if (r.authorUrl) return r.authorUrl;
+  if (siteOf(r) === 'x.com' && r.author?.startsWith('@')) return `https://x.com/${r.author.slice(1)}`;
+  return null;
+}
+
+function postUrlOf(r) {
+  if (r.url) return r.url;
+  if (siteOf(r) === 'x.com' && r.author?.startsWith('@') && /^\d+$/.test(r.id)) return `https://x.com/${r.author.slice(1)}/status/${r.id}`;
+  return null;
+}
+
 export function computeMetrics(tweets, examples, { since = 0, now = Date.now() } = {}) {
   const labels = new Map(examples.map((e) => [e.id, e.label]));
   const rows = tweets
@@ -83,7 +100,7 @@ export function computeMetrics(tweets, examples, { since = 0, now = Date.now() }
     .map((t) => {
       const label = labels.get(t.id);
       const autoHidden = !!(t.hidden ?? t.countedHidden);
-      return { ...t, label, autoHidden, rage: label === 1 || (label !== 0 && autoHidden), mech: dominantMechanism(t.jev) };
+      return { ...t, site: siteOf(t), label, autoHidden, rage: label === 1 || (label !== 0 && autoHidden), mech: dominantMechanism(t.jev) };
     });
   const rage = rows.filter((r) => r.rage);
   const labeledInPeriod = examples.filter((e) => (e.ts ?? 0) >= since);
@@ -97,7 +114,7 @@ export function computeMetrics(tweets, examples, { since = 0, now = Date.now() }
     markedRage: labeledInPeriod.filter((e) => e.label === 1).length,
     markedOk: labeledInPeriod.filter((e) => e.label === 0).length,
     confirmed: rows.filter((r) => r.autoHidden && r.label === 1).length, // lo ocultó y coincidiste
-    corrected: rows.filter((r) => (r.autoHidden || r.countedHidden) && r.label === 0).length, // "No era ragebait"
+    corrected: rows.filter((r) => (r.autoHidden || r.countedHidden) && r.label === 0).length, // "No era bait"
     missed: rows.filter((r) => r.label === 1 && !r.countedHidden && !r.autoHidden).length, // se le escapó
     revealed: rows.filter((r) => r.autoHidden && r.revealed > 0).length, // lo ocultó y quisiste verlo igual
   };
@@ -127,23 +144,25 @@ export function computeMetrics(tweets, examples, { since = 0, now = Date.now() }
     if (r.rage) h.rage++;
   }
 
-  // ---- cuentas
+  // ---- cuentas (en X, @usuario; en Reddit, u/usuario; en un diario o buscador, el dominio)
   const byAuthor = new Map();
   for (const r of rows) {
     if (!r.author) continue;
-    const a = byAuthor.get(r.author) ?? { author: r.author, seen: 0, rage: 0, mechs: new Map(), topics: new Map(), pSum: 0 };
+    const key = `${r.site}|${r.author}`;
+    const a = byAuthor.get(key) ?? { author: r.author, site: r.site, url: null, seen: 0, rage: 0, mechs: new Map(), topics: new Map(), pSum: 0 };
     a.seen++;
+    a.url ??= authorUrlOf(r);
     if (r.rage) {
       a.rage++;
       if (r.mech) a.mechs.set(r.mech, (a.mechs.get(r.mech) ?? 0) + 1);
       if (r.jev?.topic) a.topics.set(r.jev.topic, (a.topics.get(r.jev.topic) ?? 0) + 1);
     }
     a.pSum += r.p ?? 0;
-    byAuthor.set(r.author, a);
+    byAuthor.set(key, a);
   }
   const accounts = [...byAuthor.values()]
     .filter((a) => a.rage > 0)
-    .map((a) => ({ author: a.author, seen: a.seen, rage: a.rage, rate: rate(a.rage, a.seen), mechanism: top(a.mechs), topic: top(a.topics) }))
+    .map((a) => ({ author: a.author, site: a.site, url: a.url, seen: a.seen, rage: a.rage, rate: rate(a.rage, a.seen), mechanism: top(a.mechs), topic: top(a.topics) }))
     .sort((a, b) => b.rage - a.rage || b.rate - a.rate || a.author.localeCompare(b.author));
 
   // ---- quién te lo trae al feed (reposts)
@@ -186,9 +205,20 @@ export function computeMetrics(tweets, examples, { since = 0, now = Date.now() }
     .map(([k, count]) => ({ key: k, label: TARGET_LABELS[k] ?? k, count, share: rate(count, targetTotal) }))
     .sort((a, b) => b.count - a.count);
 
-  // ---- dónde aparece
+  // ---- en qué sitios
+  const siteMap = new Map();
+  for (const r of rows) {
+    const s = siteMap.get(r.site) ?? { key: r.site, label: r.site, seen: 0, rage: 0 };
+    s.seen++;
+    if (r.rage) s.rage++;
+    siteMap.set(r.site, s);
+  }
+  const sites = [...siteMap.values()].map((s) => ({ ...s, rate: rate(s.rage, s.seen) })).sort((a, b) => b.seen - a.seen);
+
+  // ---- dónde aparece dentro de X (inicio, respuestas, búsqueda…)
   const whereMap = new Map();
   for (const r of rows) {
+    if (r.site !== 'x.com') continue;
     const k = r.where ?? 'otro';
     const w = whereMap.get(k) ?? { key: k, label: WHERE_LABELS[k] ?? k, seen: 0, rage: 0 };
     w.seen++;
@@ -220,7 +250,10 @@ export function computeMetrics(tweets, examples, { since = 0, now = Date.now() }
     .slice(0, 20)
     .map((r) => ({
       id: r.id,
+      site: r.site,
+      kind: r.kind ?? 'tweet',
       author: r.author,
+      authorUrl: authorUrlOf(r),
       text: r.text,
       p: r.p ?? null,
       ts: r.lastSeen ?? r.ts,
@@ -228,8 +261,8 @@ export function computeMetrics(tweets, examples, { since = 0, now = Date.now() }
       mechanism: r.mech,
       topic: r.jev?.topic ?? null,
       target: r.jev?.target ?? null,
-      url: r.author && /^\d+$/.test(r.id) ? `https://x.com/${r.author.slice(1)}/status/${r.id}` : null,
+      url: postUrlOf(r),
     }));
 
-  return { totals, byDay, byHour, accounts, bringers, mechanisms, topics, targets, where, engagement, recent };
+  return { totals, byDay, byHour, accounts, bringers, mechanisms, topics, targets, sites, where, engagement, recent };
 }

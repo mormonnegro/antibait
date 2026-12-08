@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, getSettings, saveSettings } from './lib/settings.js';
+import { BUILTIN } from './lib/sites.js';
 
 const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg).then((r) => {
@@ -6,7 +7,7 @@ const send = (msg) => chrome.runtime.sendMessage(msg).then((r) => {
   return r;
 });
 
-const FIELDS = ['enabled', 'hideCompletely', 'blurPending', 'threshold', 'useJev', 'apiKey', 'definition', 'model', 'apiBase'];
+const FIELDS = ['enabled', 'hideCompletely', 'blockClickbait', 'allSites', 'blurPending', 'threshold', 'useJev', 'apiKey', 'definition', 'model', 'apiBase'];
 
 function readField(id) {
   const n = $(id);
@@ -23,7 +24,52 @@ async function load() {
     else n.value = s[id];
   }
   $('thresholdOut').textContent = `${Math.round(s.threshold * 100)}%`;
+  renderSites(s);
+  renderRules(s);
 }
+
+// Sitios que prendiste o apagaste a mano (desde el popup). ✕ vuelve al comportamiento normal.
+function renderSites(s) {
+  const entries = Object.entries(s.sites ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  $('sites').replaceChildren(...entries.map(([host, on]) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="tag"></span><span class="host"></span><button class="x" title="Volver a lo normal">✕</button>';
+    li.querySelector('.tag').textContent = on ? '✅' : '⛔';
+    li.querySelector('.host').textContent = `${host}${BUILTIN[host] ? ' (viene prendido)' : ''} · ${on ? 'prendido' : 'apagado'}`;
+    li.querySelector('.x').addEventListener('click', async () => {
+      const { sites } = await getSettings();
+      delete sites[host];
+      renderSites(await saveSettings({ sites }));
+    });
+    return li;
+  }));
+}
+const KIND_LABELS = { post: 'posts', comment: 'comentarios', headline: 'titulares', auto: 'automático' };
+
+// Los posts elegidos a mano (clic derecho → «elegir posts como este»), por sitio.
+function renderRules(s) {
+  const rows = Object.entries(s.rules ?? {}).flatMap(([host, list]) => (list ?? []).map((r) => [host, r]));
+  $('rules').replaceChildren(...(rows.length ? rows.map(([host, r]) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="tag">🎯</span><span class="host"></span><button class="x" title="Borrar: vuelve a buscar los posts solo">✕</button>';
+    li.querySelector('.host').textContent = `${host} · ${KIND_LABELS[r.kind] ?? r.kind} · ${r.selector}`;
+    li.querySelector('.x').addEventListener('click', async () => {
+      const { rules } = await getSettings();
+      const left = (rules[host] ?? []).filter((x) => x.selector !== r.selector);
+      if (left.length) rules[host] = left;
+      else delete rules[host];
+      await saveSettings({ rules });
+    });
+    return li;
+  }) : [Object.assign(document.createElement('li'), { className: 'muted', textContent: 'Ninguno todavía.' })]));
+}
+
+chrome.storage.onChanged.addListener((c, area) => {
+  if (area !== 'local' || !c.settings) return;
+  const s = { ...DEFAULT_SETTINGS, ...c.settings.newValue };
+  renderSites(s);
+  renderRules(s);
+});
 
 let saveTimer;
 for (const id of FIELDS) {
@@ -80,7 +126,7 @@ $('import').addEventListener('change', async (e) => {
 });
 
 $('reset').addEventListener('click', async () => {
-  if (!confirm('¿Borrar todas tus marcas, el caché de tweets y las estadísticas?')) return;
+  if (!confirm('¿Borrar todas tus marcas, el caché de posts y las estadísticas?')) return;
   await send({ type: 'reset', what: 'all' });
   refreshAll();
 });
@@ -107,7 +153,7 @@ async function refresh() {
     $('stats').replaceChildren(
       stat('marcados 🚫', s.nPos),
       stat('marcados 👍', s.nNeg),
-      stat('tweets analizados', s.nTweets),
+      stat('posts analizados', s.nTweets),
       stat('ocultados', s.hidden),
       stat('consultas a Jev', s.jevCalls),
       stat('gasto estimado', `US$${s.costUsd.toFixed(4)}`),
@@ -115,7 +161,7 @@ async function refresh() {
     const need = s.trained ? '' : ` · Marcá al menos 3 🚫 y algunos 👍 para activar tu filtro personal.`;
     $('stats').append(Object.assign(document.createElement('p'), {
       className: 'muted full',
-      textContent: `${s.trained ? '✅ Filtro personal activo' : 'Filtro personal en espera'} · ${s.nImplicit} tweets vistos sin marcar usados como referencia${need}`,
+      textContent: `${s.trained ? '✅ Filtro personal activo' : 'Filtro personal en espera'} · ${s.nImplicit} posts vistos sin marcar usados como referencia${need}`,
     }));
     const e = s.embedder ?? {};
     $('embedState').textContent = `${EMBED_STATE[e.state] ?? e.state}${e.state === 'loading' ? ` ${Math.round((e.progress ?? 0) * 100)}%` : ''}${e.error ? `: ${e.error}` : ''}`;
@@ -134,14 +180,15 @@ async function refreshExamples() {
           const li = document.createElement('li');
           li.innerHTML = '<span class="tag"></span><span class="txt"></span><button class="x" title="Quitar marca">✕</button>';
           li.querySelector('.tag').textContent = ex.label === 1 ? '🚫' : '👍';
-          li.querySelector('.txt').textContent = `${ex.author ? `${ex.author}: ` : ''}${ex.text}`;
+          const where = ex.site && ex.site !== 'x.com' && ex.site !== ex.author ? ` (${ex.site})` : '';
+          li.querySelector('.txt').textContent = `${ex.author ? `${ex.author}${where}: ` : ''}${ex.text}`;
           li.querySelector('.x').addEventListener('click', async () => {
             await send({ type: 'unlabel', id: ex.id });
             refreshAll();
           });
           return li;
         })
-      : [Object.assign(document.createElement('li'), { className: 'muted', textContent: 'Todavía no marcaste tweets. Usá 🚫 y 👍 debajo de cada tweet en x.com.' })]),
+      : [Object.assign(document.createElement('li'), { className: 'muted', textContent: 'Todavía no marcaste nada. Usá 🚫 y 👍 en cada post (en X van debajo del tweet; en otros sitios aparecen en la esquina al pasar el mouse).' })]),
   );
 }
 

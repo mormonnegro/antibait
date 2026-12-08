@@ -2,6 +2,26 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildRequest, classifyWithJev, jevSignature, listModels, parseAnswers } from '../src/lib/jev.js';
 
+test('fuera de X: post, comentario y titular (con clickbait); el tweet no cambia', () => {
+  const head = buildRequest('No vas a creer lo que dijo', { kind: 'headline' });
+  assert.deepEqual(head.state, { headline: 'No vas a creer lo que dijo' });
+  assert.ok(head.questions.clickbait);
+  for (const q of Object.values(head.questions)) assert.match(q.instructions, /`headline`/);
+  const post = buildRequest('texto', { kind: 'post' });
+  assert.deepEqual(post.state, { post: 'texto' });
+  assert.ok(post.questions.clickbait);
+  const comment = buildRequest('texto', { kind: 'comment' });
+  assert.deepEqual(comment.state, { comment: 'texto' });
+  assert.equal(comment.questions.clickbait, undefined);
+  // un tipo desconocido cae en tweet
+  assert.deepEqual(buildRequest('x', { kind: 'raro' }).state, { tweet: 'x' });
+  // la firma del caché de tweets es la de antes; los demás tipos tienen la suya
+  assert.equal(jevSignature({}), jevSignature({ kind: 'tweet' }));
+  assert.ok(!jevSignature({}).includes('|tweet'));
+  assert.notEqual(jevSignature({ kind: 'headline' }), jevSignature({ kind: 'post' }));
+  assert.notEqual(jevSignature({ kind: 'headline' }), jevSignature({}));
+});
+
 test('arma el pedido con el formato del SDK oficial', () => {
   const body = buildRequest('Los de X son todos unos chorros', { model: 'jev-1.14.0' });
   assert.equal(body.model, 'jev-1.14.0');

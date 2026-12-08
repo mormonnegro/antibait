@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { jevPrior, normalize, scoreTweet, trainBrain, NEAR_DUP } from '../src/lib/scorer.js';
+import { baitType, jevPrior, normalize, scoreTweet, trainBrain, NEAR_DUP } from '../src/lib/scorer.js';
 
 // Embeddings sintéticos: 4 dimensiones de tema + 2 de tono + ruido.
 // Es el caso difícil de los embeddings: dos tweets del mismo tema se parecen más
@@ -26,6 +26,16 @@ test('jevPrior: enojo + algo manipulador', () => {
   assert.ok(jevPrior({ anger: 0.7, contempt: 0.1, badFaith: 0.1, bait: 0.2 }) < 0.7);
   // Tu definición puede subirlo
   assert.ok(jevPrior({ anger: 0.2, contempt: 0.1, badFaith: 0.1, bait: 0.1, custom: 0.9 }) >= 0.9);
+});
+
+test('clickbait: un titular que esconde el dato se oculta aunque no busque enojo', () => {
+  const calm = { anger: 0.05, contempt: 0.02, badFaith: 0.05, bait: 0.1 };
+  assert.ok(jevPrior({ ...calm, clickbait: 0.9 }) >= 0.8);
+  assert.ok(jevPrior({ ...calm, clickbait: 0.1 }) < 0.15);
+  assert.equal(baitType({ ...calm, clickbait: 0.9 }), 'clickbait');
+  assert.equal(baitType({ anger: 0.9, contempt: 0.9, badFaith: 0.5, bait: 0.5, clickbait: 0.3 }), 'ragebait');
+  assert.equal(baitType({ anger: 0.9, contempt: 0.9 }), 'ragebait'); // tweets: no se pregunta
+  assert.equal(baitType(null), 'ragebait');
 });
 
 test('sin marcas ni Jev no oculta nada', () => {

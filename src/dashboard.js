@@ -21,7 +21,7 @@ const app = document.getElementById('app');
 const tip = document.getElementById('tip');
 let charts = []; // gráficos que dependen del ancho: se redibujan al cambiar el tamaño
 
-// ---------------------------------------------------------------- DOM (siempre textContent: los tweets son datos no confiables)
+// ---------------------------------------------------------------- DOM (siempre textContent: los posts son datos no confiables)
 
 function el(tag, attrs = {}, children = []) {
   const n = document.createElement(tag);
@@ -95,7 +95,7 @@ function niceMax(v) {
   return 10 * exp;
 }
 
-// Columnas (una serie: el ragebait). Cada columna tiene su zona de hover/foco más grande que la marca.
+// Columnas (una serie: el bait). Cada columna tiene su zona de hover/foco más grande que la marca.
 function columns(items, { value, xLabel, labelEvery, tipValue, tipLabel, ariaLabel }) {
   const div = el('div', { class: 'cols' });
   const draw = (W) => {
@@ -162,40 +162,43 @@ const ago = (ts) => {
 };
 
 function sectionDays(m) {
-  if (!m.byDay.length) return card('Ragebait por día', null, empty('Sin datos en este período.'));
-  const tipValue = (d) => `${nf.format(d.rage)} ragebait`;
+  if (!m.byDay.length) return card('Bait por día', null, empty('Sin datos en este período.'));
+  const tipValue = (d) => `${nf.format(d.rage)} bait`;
   const tipLabel = (d) => `${longDay.format(d.ts)} · de ${nf.format(d.seen)} vistos (${pct(d.seen ? d.rage / d.seen : 0, 1)})`;
-  return card('Ragebait por día', 'Cuántos tweets de ragebait te aparecieron cada día', el('div', {}, [
-    columns(m.byDay, { value: (d) => d.rage, xLabel: (d) => weekday.format(d.ts), tipValue, tipLabel, ariaLabel: 'Ragebait por día' }),
-    tableView(['Día', 'Ragebait', 'Vistos', '%'], m.byDay.map((d) => [longDay.format(d.ts), nf.format(d.rage), nf.format(d.seen), pct(d.seen ? d.rage / d.seen : 0, 1)])),
+  return card('Bait por día', 'Cuántos posts bait te aparecieron cada día', el('div', {}, [
+    columns(m.byDay, { value: (d) => d.rage, xLabel: (d) => weekday.format(d.ts), tipValue, tipLabel, ariaLabel: 'Bait por día' }),
+    tableView(['Día', 'Bait', 'Vistos', '%'], m.byDay.map((d) => [longDay.format(d.ts), nf.format(d.rage), nf.format(d.seen), pct(d.seen ? d.rage / d.seen : 0, 1)])),
   ]));
 }
 
 function sectionHours(m) {
-  if (!m.totals.rage) return card('A qué hora aparece', null, empty('Sin ragebait en este período.'));
+  if (!m.totals.rage) return card('A qué hora aparece', null, empty('Sin bait en este período.'));
   const peak = [...m.byHour].sort((a, b) => b.rage - a.rage)[0];
-  return card('A qué hora aparece', `El pico es a las ${peak.hour} h (${nf.format(peak.rage)} ragebait)`, el('div', {}, [
+  return card('A qué hora aparece', `El pico es a las ${peak.hour} h (${nf.format(peak.rage)} bait)`, el('div', {}, [
     columns(m.byHour, {
       value: (h) => h.rage,
       xLabel: (h) => `${h.hour} h`,
       labelEvery: 3,
-      tipValue: (h) => `${nf.format(h.rage)} ragebait`,
+      tipValue: (h) => `${nf.format(h.rage)} bait`,
       tipLabel: (h) => `de ${h.hour} a ${h.hour + 1} h · de ${nf.format(h.seen)} vistos`,
-      ariaLabel: 'Ragebait por hora del día',
+      ariaLabel: 'Bait por hora del día',
     }),
-    tableView(['Hora', 'Ragebait', 'Vistos'], m.byHour.filter((h) => h.seen).map((h) => [`${h.hour} h`, nf.format(h.rage), nf.format(h.seen)])),
+    tableView(['Hora', 'Bait', 'Vistos'], m.byHour.filter((h) => h.seen).map((h) => [`${h.hour} h`, nf.format(h.rage), nf.format(h.seen)])),
   ]));
 }
 
 function sectionAccounts(m) {
   const list = m.accounts.slice(0, 15);
-  if (!list.length) return card('Cuentas con más ragebait', null, empty('Ninguna cuenta con ragebait en este período.'), { wide: true });
+  if (!list.length) return card('Cuentas con más bait', null, empty('Ninguna cuenta con bait en este período.'), { wide: true });
   const max = list[0].rage;
   const rows = list.map((a, i) => {
     const track = el('span', { class: 'hb-track' }, [el('span', { class: 'hb-bar', style: `width:${((a.rage / max) * 100).toFixed(1)}%` })]);
     return el('tr', {}, [
       el('td', { class: 'n muted', text: String(i + 1) }),
-      el('td', {}, [el('a', { href: `https://x.com/${a.author.slice(1)}`, target: '_blank', rel: 'noopener', text: a.author })]),
+      el('td', {}, [
+        a.url ? el('a', { href: a.url, target: '_blank', rel: 'noopener', text: a.author }) : el('span', { text: a.author }),
+        a.site !== 'x.com' && a.author !== a.site ? el('span', { class: 'muted', text: ` · ${a.site}` }) : null,
+      ]),
       el('td', {}, [el('div', { class: 'inline-bar' }, [track, el('b', { class: 'num', text: nf.format(a.rage) })])]),
       el('td', { class: 'n', text: nf.format(a.seen) }),
       el('td', { class: 'n', text: pct(a.rate) }),
@@ -203,9 +206,9 @@ function sectionAccounts(m) {
       el('td', {}, [a.topic ? el('span', { class: 'chip', text: TOPIC_LABELS[a.topic] ?? a.topic }) : null]),
     ]);
   });
-  return card('Cuentas con más ragebait', 'Quiénes te mostraron más ragebait, y qué parte de lo que publican lo es', el('div', { style: 'overflow-x:auto' }, [
+  return card('Cuentas con más bait', 'Quiénes te mostraron más bait, y qué parte de lo que publican lo es', el('div', { style: 'overflow-x:auto' }, [
     el('table', {}, [
-      el('thead', {}, [el('tr', {}, ['', 'Cuenta', 'Ragebait', 'Vistos', '% ragebait', 'Tipo principal', 'Tema principal'].map((h, i) => el('th', { class: [0, 3, 4].includes(i) ? 'n' : null, text: h })))]),
+      el('thead', {}, [el('tr', {}, ['', 'Cuenta', 'Bait', 'Vistos', '% bait', 'Tipo principal', 'Tema principal'].map((h, i) => el('th', { class: [0, 3, 4].includes(i) ? 'n' : null, text: h })))]),
       el('tbody', {}, rows),
     ]),
   ]), { wide: true });
@@ -218,57 +221,70 @@ function rankedShare(list, labelOf) {
     frac: x.count / max,
     valueText: pct(x.share),
     extra: `(${nf.format(x.count)})`,
-    tipValue: `${pct(x.share, 1)} del ragebait`,
-    tipLabel: `${labelOf(x)} · ${nf.format(x.count)} tweets`,
+    tipValue: `${pct(x.share, 1)} del bait`,
+    tipLabel: `${labelOf(x)} · ${nf.format(x.count)} posts`,
   })));
 }
 
 function sectionMechanisms(m) {
-  if (!m.mechanisms.length) return card('Qué tipo de ragebait', null, empty('Hace falta Jev para saber el tipo.'));
-  return card('Qué tipo de ragebait', 'La táctica que más pesa en cada tweet, según Jev', rankedShare(m.mechanisms, (x) => x.label));
+  if (!m.mechanisms.length) return card('Qué tipo de bait', null, empty('Hace falta Jev para saber el tipo.'));
+  return card('Qué tipo de bait', 'La táctica que más pesa en cada post, según Jev', rankedShare(m.mechanisms, (x) => x.label));
 }
 
 function sectionTargets(m) {
-  if (!m.targets.length) return card('A quién apunta', null, empty('Sin datos todavía (se mide en los tweets nuevos).'));
-  return card('A quién apunta', 'Contra quién va el ragebait que te llega', rankedShare(m.targets, (x) => x.label));
+  if (!m.targets.length) return card('A quién apunta', null, empty('Sin datos todavía (se mide en los posts nuevos).'));
+  return card('A quién apunta', 'Contra quién va el bait que te llega', rankedShare(m.targets, (x) => x.label));
 }
 
 function sectionTopics(m) {
   const list = m.topics.filter((t) => t.seen >= 3 && t.rage > 0);
-  if (!list.length) return card('Temas', null, empty('Sin datos todavía (se mide en los tweets nuevos).'));
-  return card('Temas', 'Qué parte de cada tema que ves es ragebait', hbars(list.map((t) => ({
+  if (!list.length) return card('Temas', null, empty('Sin datos todavía (se mide en los posts nuevos).'));
+  return card('Temas', 'Qué parte de cada tema que ves es bait', hbars(list.map((t) => ({
     label: t.label,
     frac: t.rate,
     valueText: pct(t.rate),
     extra: `${nf.format(t.rage)} de ${nf.format(t.seen)}`,
-    tipValue: `${pct(t.rate, 1)} es ragebait`,
-    tipLabel: `${t.label} · ${nf.format(t.rage)} de ${nf.format(t.seen)} tweets`,
+    tipValue: `${pct(t.rate, 1)} es bait`,
+    tipLabel: `${t.label} · ${nf.format(t.rage)} de ${nf.format(t.seen)} posts`,
+  })), { meter: true }));
+}
+
+function sectionSites(m) {
+  const list = m.sites.filter((x) => x.seen >= 3).slice(0, 10);
+  if (list.length < 2) return null; // con un solo sitio no dice nada
+  return card('En qué sitios', 'Qué parte de lo que ves en cada sitio es bait', hbars(list.map((x) => ({
+    label: x.label,
+    frac: x.rate,
+    valueText: pct(x.rate),
+    extra: `${nf.format(x.rage)} de ${nf.format(x.seen)}`,
+    tipValue: `${pct(x.rate, 1)} es bait`,
+    tipLabel: `${x.label} · ${nf.format(x.rage)} de ${nf.format(x.seen)} posts`,
   })), { meter: true }));
 }
 
 function sectionWhere(m) {
   const list = m.where.filter((w) => w.seen >= 3);
-  if (!list.length) return card('Dónde aparece', null, empty('Sin datos en este período.'));
-  return card('Dónde aparece', 'Qué parte de lo que ves en cada sección de X es ragebait', hbars(list.map((w) => ({
+  if (!list.length) return null; // solo se mide en X
+  return card('Dónde aparece en X', 'Qué parte de lo que ves en cada sección de X es bait', hbars(list.map((w) => ({
     label: w.label,
     frac: w.rate,
     valueText: pct(w.rate),
     extra: `${nf.format(w.rage)} de ${nf.format(w.seen)}`,
-    tipValue: `${pct(w.rate, 1)} es ragebait`,
-    tipLabel: `${w.label} · ${nf.format(w.rage)} de ${nf.format(w.seen)} tweets`,
+    tipValue: `${pct(w.rate, 1)} es bait`,
+    tipLabel: `${w.label} · ${nf.format(w.rage)} de ${nf.format(w.seen)} posts`,
   })), { meter: true }));
 }
 
 function sectionBringers(m) {
   const list = m.bringers.slice(0, 8);
-  if (!list.length) return card('Quién te lo trae al feed', null, empty('Ningún ragebait te llegó por un repost en este período.'));
+  if (!list.length) return card('Quién te lo trae al feed', null, empty('Ningún bait te llegó por un repost en este período.'));
   const max = list[0].rage;
-  return card('Quién te lo trae al feed', 'Cuentas que seguís y repostean ragebait de otros', hbars(list.map((b) => ({
+  return card('Quién te lo trae al feed', 'Cuentas que seguís y repostean bait de otros', hbars(list.map((b) => ({
     label: b.handle,
     frac: b.rage / max,
     valueText: nf.format(b.rage),
     extra: `de ${nf.format(b.brought)} reposts`,
-    tipValue: `${nf.format(b.rage)} ragebait reposteados`,
+    tipValue: `${nf.format(b.rage)} bait reposteados`,
     tipLabel: `${b.handle} · ${nf.format(b.brought)} reposts que viste`,
   }))));
 }
@@ -276,7 +292,7 @@ function sectionBringers(m) {
 function sectionRatio(m) {
   const e = m.engagement;
   if (e.multiplier == null) {
-    return card('El ratio', null, empty('Hacen falta al menos 3 tweets de ragebait y 3 normales con respuestas y likes visibles.'));
+    return card('El ratio', null, empty('Hacen falta al menos 3 posts bait y 3 normales con respuestas y likes visibles.'));
   }
   const fmt = (x) => new Intl.NumberFormat('es-AR', { maximumFractionDigits: x < 10 ? 1 : 0 }).format(x);
   const max = Math.max(e.rage.repliesPer100Likes, e.normal.repliesPer100Likes);
@@ -285,11 +301,11 @@ function sectionRatio(m) {
   return card('El ratio', 'Respuestas por cada 100 likes (mediana). Mucha respuesta y poco like suele ser pelea, no apoyo.', el('div', {}, [
     el('div', { class: 'ratio-hero' }, [
       el('span', { class: 'big', text: similar ? '≈' : `${fmt(more ? e.multiplier : 1 / e.multiplier)}×` }),
-      el('span', { class: 'muted', text: similar ? 'el ragebait y lo demás reciben respuestas parecidas por like' : more ? 'más respuestas por like en el ragebait' : 'menos respuestas por like en el ragebait' }),
+      el('span', { class: 'muted', text: similar ? 'el bait y lo demás reciben respuestas parecidas por like' : more ? 'más respuestas por like en el bait' : 'menos respuestas por like en el bait' }),
     ]),
     hbars([
-      { label: 'Ragebait', frac: e.rage.repliesPer100Likes / max, valueText: fmt(e.rage.repliesPer100Likes), extra: 'resp. c/100 likes', tipValue: `${fmt(e.rage.repliesPer100Likes)} respuestas cada 100 likes`, tipLabel: `Ragebait · mediana de ${nf.format(e.rage.n)} tweets` },
-      { label: 'Lo demás', neutral: true, frac: e.normal.repliesPer100Likes / max, valueText: fmt(e.normal.repliesPer100Likes), extra: 'resp. c/100 likes', tipValue: `${fmt(e.normal.repliesPer100Likes)} respuestas cada 100 likes`, tipLabel: `Tweets normales · mediana de ${nf.format(e.normal.n)} tweets` },
+      { label: 'Bait', frac: e.rage.repliesPer100Likes / max, valueText: fmt(e.rage.repliesPer100Likes), extra: 'resp. c/100 likes', tipValue: `${fmt(e.rage.repliesPer100Likes)} respuestas cada 100 likes`, tipLabel: `Bait · mediana de ${nf.format(e.rage.n)} posts` },
+      { label: 'Lo demás', neutral: true, frac: e.normal.repliesPer100Likes / max, valueText: fmt(e.normal.repliesPer100Likes), extra: 'resp. c/100 likes', tipValue: `${fmt(e.normal.repliesPer100Likes)} respuestas cada 100 likes`, tipLabel: `Posts normales · mediana de ${nf.format(e.normal.n)} posts` },
     ]),
   ]));
 }
@@ -302,20 +318,20 @@ function sectionFilter(m) {
     : 'Marcá 🚫 / 👍 para medir cuánto acierta.';
   return card('Tu filtro', sub, el('div', { class: 'tiles', style: 'margin:0' }, [
     tile('Coincidió con vos', nf.format(t.confirmed), 'lo ocultó y lo marcaste 🚫'),
-    tile('Errores corregidos', nf.format(t.corrected), '"No era ragebait"'),
+    tile('Errores corregidos', nf.format(t.corrected), '"No era bait"'),
     tile('Se le escaparon', nf.format(t.missed), 'marcaste 🚫 algo que mostró'),
     tile('Los viste igual', nf.format(t.revealed), 'tocaste "Ver" en un oculto'),
   ]), { wide: true });
 }
 
 function sectionRecent(m) {
-  if (!m.recent.length) return card('Últimos ragebait', null, empty('Nada por acá en este período.'), { wide: true });
+  if (!m.recent.length) return card('Lo último', null, empty('Nada por acá en este período.'), { wide: true });
   const item = (r) => el('li', {}, [
     el('div', { class: 'meta' }, [
-      r.author ? el('a', { href: `https://x.com/${r.author.slice(1)}`, target: '_blank', rel: 'noopener' }, [el('b', { text: r.author })]) : null,
-      el('span', { class: 'muted', text: ago(r.ts) }),
+      r.author ? (r.authorUrl ? el('a', { href: r.authorUrl, target: '_blank', rel: 'noopener' }, [el('b', { text: r.author })]) : el('b', { text: r.author })) : null,
+      el('span', { class: 'muted', text: r.site !== 'x.com' && r.author !== r.site ? `${r.site} · ${ago(r.ts)}` : ago(r.ts) }),
       r.marked ? el('span', { class: 'chip', text: '🚫 lo marcaste' }) : r.p != null ? el('span', { class: 'chip', text: `${pct(r.p)} probable` }) : null,
-      r.url ? el('a', { href: r.url, target: '_blank', rel: 'noopener', text: 'Abrir en X ↗' }) : null,
+      r.url ? el('a', { href: r.url, target: '_blank', rel: 'noopener', text: `Abrir en ${r.site === 'x.com' ? 'X' : r.site} ↗` }) : null,
     ]),
     el('div', { class: 'text', text: r.text }),
     el('div', {}, [
@@ -326,7 +342,7 @@ function sectionRecent(m) {
   ]);
   const first = m.recent.slice(0, 8);
   const rest = m.recent.slice(8);
-  return card('Últimos ragebait', 'Lo más reciente que el filtro ocultó o que marcaste', el('div', {}, [
+  return card('Lo último', 'Lo más reciente que el filtro ocultó o que marcaste', el('div', {}, [
     el('ul', { class: 'recent' }, first.map(item)),
     rest.length ? el('details', { class: 'table-view' }, [el('summary', { text: `Ver ${rest.length} más` }), el('ul', { class: 'recent' }, rest.map(item))]) : null,
   ]), { wide: true });
@@ -339,17 +355,17 @@ function render(m, stats) {
   const t = m.totals;
   const p = PERIODS[period];
   if (!t.seen) {
-    app.replaceChildren(card('Todavía no hay datos', null, empty(`No se analizó ningún tweet ${p.label}. Navegá x.com con Antibait activado y volvé acá.`), { wide: true }));
+    app.replaceChildren(card('Todavía no hay datos', null, empty(`No se analizó nada ${p.label}. Navegá X, Reddit, YouTube o los sitios donde lo prendiste y volvé acá.`), { wide: true }));
     return;
   }
   app.replaceChildren(
     el('div', { class: 'hero' }, [
       el('span', { class: 'hero-value', text: pct(t.rageRate, 1) }),
-      el('span', { class: 'hero-text' }, [`de lo que viste en X ${p.label} fue ragebait: `, el('b', { text: nf.format(t.rage) }), ` de ${nf.format(t.seen)} tweets.`]),
+      el('span', { class: 'hero-text' }, [`de lo que viste ${p.label} fue bait: `, el('b', { text: nf.format(t.rage) }), ` de ${nf.format(t.seen)} posts.`]),
     ]),
     el('div', { class: 'tiles' }, [
-      tile('Tweets analizados', nf.format(t.seen)),
-      tile('Ragebait', nf.format(t.rage), `${pct(t.rageRate, 1)} del feed`),
+      tile('Posts analizados', nf.format(t.seen)),
+      tile('Bait', nf.format(t.rage), `${pct(t.rageRate, 1)} de lo que viste`),
       tile('Ocultados solos', nf.format(t.autoHidden), 'sin que hicieras nada'),
       tile('Tus marcas', `${nf.format(t.markedRage)} 🚫 · ${nf.format(t.markedOk)} 👍`, 'en el período'),
       stats ? tile('Gasto en Jev', usd(stats.costUsd ?? 0), `en total · ${nf.format(stats.jevCalls ?? 0)} consultas`) : null,
@@ -363,6 +379,7 @@ function render(m, stats) {
       sectionTopics(m),
       sectionRatio(m),
       sectionBringers(m),
+      sectionSites(m),
       sectionWhere(m),
       sectionFilter(m),
       sectionRecent(m),

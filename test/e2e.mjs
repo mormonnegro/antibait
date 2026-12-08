@@ -1,5 +1,6 @@
 // Prueba de punta a punta: carga dist/ en Chromium, sirve un x.com simulado y un Jev simulado,
 // y verifica que la extensión difumina, oculta, aprende de las marcas y detecta duplicados.
+// Después prueba el detector general en un diario y un foro simulados (prendidos desde el popup).
 // Usa el modelo de embeddings REAL (se descarga de Hugging Face la primera vez).
 import { readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
@@ -10,6 +11,10 @@ const DIST = path.resolve('dist');
 const PROFILE = '/tmp/antibait-e2e-profile';
 const SHOTS = '/tmp/antibait-e2e';
 const fixture = readFileSync('test/fixtures/feed.html', 'utf8');
+const diarioHtml = readFileSync('test/fixtures/diario.html', 'utf8');
+const foroHtml = readFileSync('test/fixtures/foro.html', 'utf8');
+const comentariosHtml = readFileSync('test/fixtures/comentarios.html', 'utf8');
+const portadaHtml = readFileSync('test/fixtures/portada.html', 'utf8');
 
 // ---------- Jev simulado: palabras clave -> probabilidades ----------
 const RAGE = /(idiotas|chorros|parásitos|basura|vergüenza|payasos|mafia|cómplice|ovejas|RT si)/i;
@@ -29,9 +34,11 @@ const server = http.createServer((req, res) => {
   req.on('end', () => {
     jevCalls++;
     const { state, questions } = JSON.parse(body);
-    const hot = RAGE.test(state.tweet);
-    const v = { anger: hot ? 0.93 : 0.06, contempt: hot ? 0.86 : 0.04, badFaith: hot ? 0.78 : 0.08, bait: hot ? 0.81 : 0.05, custom: 0.1 };
-    const sports = /árbitro|club|DT|penal/i.test(state.tweet);
+    const text = Object.values(state)[0]; // tweet, post, comment o headline
+    const hot = RAGE.test(text);
+    const lure = /no vas a creer|lo que pasó después/i.test(text);
+    const v = { anger: hot ? 0.93 : 0.06, contempt: hot ? 0.86 : 0.04, badFaith: hot ? 0.78 : 0.08, bait: hot ? 0.81 : 0.05, clickbait: lure ? 0.95 : 0.05, custom: 0.1 };
+    const sports = /árbitro|club|DT|penal/i.test(text);
     const choices = { topic: sports ? 'deportes' : 'politica', target: hot ? (sports ? 'fans' : 'grupo_politico') : 'nadie' };
     const answers = Object.fromEntries(Object.entries(questions).map(([k, q]) => [k, q.type === 'choice'
       ? { type: 'choice', choice: choices[k], confidence: 1, probabilities: { [choices[k]]: 1 } }
@@ -145,9 +152,10 @@ await page.locator('article[data-ab-id="102"] .ab-ok').click();
 await page.waitForTimeout(300);
 await page.locator('article[data-ab-id="105"] .ab-rage').click();
 check((await state('105')) === 'hidden', 'marcar 🚫 oculta al instante');
-await page.waitForSelector('.ab-toast-show');
+// (el aviso del 👍 de recién puede seguir en pantalla: se espera el del 🚫)
+await page.waitForFunction(() => /bait/.test(document.querySelector('.ab-toast-show')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {});
 const toastText = await page.locator('.ab-toast').innerText();
-check(/Anotado como ragebait/.test(toastText), `aviso: "${toastText}"`);
+check(/Anotado como bait/.test(toastText), `aviso: "${toastText}"`);
 await page.screenshot({ path: `${SHOTS}-2-marcado.png`, fullPage: true });
 
 // Un tweet casi igual al marcado, de otra cuenta, aparece después (scroll infinito)
@@ -276,7 +284,7 @@ const c403 = await cellInfo('403');
 check(c403.removed && c403.h <= 1 && c403.overlays === 0, `🚫 lo hace desaparecer al instante (${c403.h}px, ${c403.overlays} avisos)`);
 const undoBtn = list.locator('.ab-toast .ab-toast-btn', { hasText: 'Deshacer' });
 await undoBtn.waitFor({ timeout: 5000 });
-check(/Ocultado y anotado como ragebait/.test(await list.locator('.ab-toast').innerText()), 'el aviso flotante confirma y ofrece "Deshacer"');
+check(/Ocultado y anotado como bait/.test(await list.locator('.ab-toast').innerText()), 'el aviso flotante confirma y ofrece "Deshacer"');
 await undoBtn.click();
 let s403;
 for (let i = 0; i < 100 && s403 !== 'shown'; i++) { s403 = await listState('403'); await list.waitForTimeout(100); }
@@ -295,13 +303,288 @@ await popup.screenshot({ path: `${SHOTS}-5-popup.png` });
 await popup.close();
 await list.close();
 
+// ---------- el resto de la web: el detector general ----------
+for (const host of ['diario.example', 'otro-diario.example', 'mail.example.com'])
+  await ctx.route(`https://${host}/**`, (route) => route.fulfill({ contentType: 'text/html', body: diarioHtml }));
+await ctx.route('https://foro.example/**', (route) => route.fulfill({ contentType: 'text/html', body: foroHtml }));
+const getSettings = () => sw.evaluate(() => chrome.storage.local.get('settings').then((r) => r.settings));
+const setSettings = (patch) => sw.evaluate(async (patch) => {
+  const { settings } = await chrome.storage.local.get('settings');
+  await chrome.storage.local.set({ settings: { ...settings, ...patch } });
+}, patch);
+const until = async (fn, ms = 15000) => {
+  const end = Date.now() + ms;
+  let v;
+  while (Date.now() < end) {
+    v = await fn();
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return v;
+};
+const stateIn = (pg) => (sel) => pg.evaluate((sel) => document.querySelector(sel)?.dataset.abState ?? null, sel);
+const waitIn = (pg) => async (sel, want) => (await until(async () => (want.includes(await stateIn(pg)(sel)) ? stateIn(pg)(sel) : null))) ?? stateIn(pg)(sel);
+const idIn = (pg, sel) => pg.evaluate((sel) => document.querySelector(sel)?.dataset.abId ?? null, sel);
+const itemCount = (pg) => pg.evaluate(() => document.querySelectorAll('[data-ab-item]').length);
+const newPage = async (url, name) => {
+  const pg = await ctx.newPage();
+  pg.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+  pg.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
+  await pg.goto(url);
+  return pg;
+};
+// El popup «abierto» sobre una pestaña: la pestaña queda adelante y el popup lee cuál es.
+const popupFor = async (target) => {
+  const pp = await ctx.newPage();
+  pp.on('pageerror', (e) => errors.push(`popup: ${e.message}`));
+  await target.bringToFront();
+  await pp.goto(`chrome-extension://${extId}/popup.html`);
+  await pp.waitForTimeout(300);
+  const info = await pp.evaluate(() => ({
+    visible: !document.getElementById('site').hidden,
+    name: document.getElementById('siteName').textContent,
+    on: document.getElementById('siteOn').checked,
+    note: document.getElementById('siteNote').textContent,
+  }));
+  return { pp, info };
+};
+
+const diario = await newPage('https://diario.example/', 'diario');
+await diario.waitForTimeout(800);
+check((await itemCount(diario)) === 0, 'en un sitio que no prendiste no hace nada');
+// Cómo se ve sin Antibait, para comparar después
+const rectOf = (pg, sel) => pg.evaluate((sel) => {
+  const r = document.querySelector(sel)?.getBoundingClientRect();
+  return r && { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+}, sel);
+const before = {};
+for (const sel of ['#f1', '#f2', '#f3', '#v1 .miniatura', '#v1 .info']) before[sel] = await rectOf(diario, sel);
+
+let { pp, info } = await popupFor(diario);
+check(info.visible && info.name === 'diario.example' && !info.on && /Prendelo/.test(info.note), `el popup ofrece «En diario.example» apagado (${JSON.stringify(info)})`);
+if (info.visible) await pp.locator('#siteOn').check();
+else await setSettings({ sites: { 'diario.example': true } });
+await pp.waitForTimeout(300);
+check((await getSettings()).sites?.['diario.example'] === true, 'prenderlo desde el popup lo guarda para ese sitio');
+await pp.screenshot({ path: `${SHOTS}-6-popup-sitio.png` });
+await pp.close();
+
+const dState = stateIn(diario);
+const waitD = waitIn(diario);
+check((await waitD('#n2', ['hidden'])) === 'hidden', 'sin recargar: el titular con ragebait (n2) queda oculto');
+check((await waitD('#n5', ['hidden'])) === 'hidden', 'el clickbait (n5, una tarjeta que es un link) queda oculto');
+for (const id of ['n1', 'n3', 'n4', 'n6', 'n7', 'f1', 'f3', 'v2', 'v3']) check((await waitD(`#${id}`, ['shown'])) === 'shown', `titular normal (${id}) se muestra`);
+
+// Tarjetas en fila: la oculta queda tapada con el aviso, sin cambiar de tamaño ni mover a las vecinas
+check((await waitD('#f2', ['hidden'])) === 'hidden', 'tarjeta con ragebait en una fila flex (f2) queda oculta');
+// (la posición vertical puede cambiar: lo que se colapsó más arriba corre todo hacia abajo)
+const same = (a, b) => a && b && ['x', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) <= 1);
+const fila = {};
+for (const sel of ['#f1', '#f2', '#f3']) fila[sel] = await rectOf(diario, sel);
+const dims = (o) => ['#f1', '#f2', '#f3'].map((k) => `${o[k].w}×${o[k].h}@${o[k].x}`).join(' ');
+check(['#f1', '#f2', '#f3'].every((sel) => same(fila[sel], before[sel])), `la fila no se desarma: antes ${dims(before)}, después ${dims(fila)}`);
+const ovF2 = await rectOf(diario, '#f2 > .ab-overlay');
+check(same(ovF2, fila['#f2']) && (await diario.evaluate(() => document.querySelector('#f2').dataset.abCover)) === 'tall', `el aviso tapa la tarjeta entera (${JSON.stringify(ovF2)} sobre ${JSON.stringify(fila['#f2'])})`);
+check((await diario.evaluate(() => document.querySelector('#n2').dataset.abCover)) != null, 'en la grilla de dos columnas (n2) también la tapa en vez de colapsarla');
+
+// Video con la miniatura al lado del texto: con «Ver», el aviso flota y no aplasta nada
+check((await waitD('#v1', ['hidden'])) === 'hidden', 'video con clickbait (v1) queda oculto');
+check((await diario.evaluate(() => document.querySelector('#v1').dataset.abCover)) == null, 'en una lista común (v1) se colapsa a la barra, no se tapa');
+await diario.locator('#v1 .ab-toggle').click();
+const vMini = await rectOf(diario, '#v1 .miniatura');
+const vInfo = await rectOf(diario, '#v1 .info');
+const vOv = await diario.evaluate(() => getComputedStyle(document.querySelector('#v1 > .ab-overlay')).position);
+await diario.locator('#videos').screenshot({ path: `${SHOTS}-9-video-ver.png` });
+check((await dState('#v1')) === 'revealed' && vMini.w === before['#v1 .miniatura'].w && vInfo.w === before['#v1 .info'].w && vMini.x === before['#v1 .miniatura'].x && vOv === 'absolute',
+  `«Ver» en el video: la miniatura y el texto quedan como estaban (miniatura ${vMini.w}px, texto ${vInfo.w}px de ${before['#v1 .info'].w}px; aviso ${vOv})`);
+await diario.locator('#v1 .ab-toggle').click();
+check((await dState('#v1')) === 'hidden', '«Ocultar» lo vuelve a tapar');
+const layout = await diario.evaluate(() => ({
+  items: document.querySelectorAll('[data-ab-item]').length,
+  article: document.querySelectorAll('#nota-abierta [data-ab-item], #nota-abierta[data-ab-item]').length,
+  chrome: document.querySelectorAll('nav [data-ab-item], footer [data-ab-item]').length,
+  corners: document.querySelectorAll('[data-ab-item] > .ab-ctrl.ab-corner').length,
+}));
+check(layout.items === 13 && layout.article === 0 && layout.chrome === 0, `encuentra las 13 tarjetas y videos y no toca la nota abierta ni el menú (${JSON.stringify(layout)})`);
+check(layout.corners === 13, `cada una tiene 🚫 / 👍 en la esquina (${layout.corners})`);
+const ov5 = await diario.locator('#n5 .ab-overlay').innerText();
+check(/probable clickbait de diario\.example/.test(ov5), `aviso del clickbait: "${ov5.replace(/\n/g, ' | ')}"`);
+const ov2 = await diario.locator('#n2 .ab-overlay').innerText();
+check(/probable ragebait/.test(ov2), `aviso del ragebait: "${ov2.replace(/\n/g, ' | ')}"`);
+await diario.screenshot({ path: `${SHOTS}-7-diario.png`, fullPage: true });
+
+const r5 = await rowOf(await idIn(diario, '#n5'));
+check(r5?.kind === 'headline' && r5.site === 'diario.example' && r5.jev?.clickbait > 0.9 && /\/nota\/5$/.test(r5.url ?? '') && r5.author === 'diario.example',
+  `lo que guarda para el panel: ${JSON.stringify({ kind: r5?.kind, site: r5?.site, author: r5?.author, url: r5?.url, clickbait: r5?.jev?.clickbait, text: r5?.text })}`);
+
+// «Ocultar también clickbait» apagado: el clickbait se muestra, el ragebait no
+await setSettings({ blockClickbait: false });
+check((await waitD('#n5', ['shown'])) === 'shown', 'sin «ocultar también clickbait», el clickbait se muestra');
+check((await waitD('#n2', ['hidden'])) === 'hidden', 'y el ragebait sigue oculto');
+await setSettings({ blockClickbait: true });
+check((await waitD('#n5', ['hidden'])) === 'hidden', 'al volver a prenderlo, se oculta otra vez');
+
+// «Ver» adentro de una tarjeta que es un link: no abre la nota
+const urlBefore = diario.url();
+await diario.locator('#n5 .ab-toggle').click();
+await diario.waitForTimeout(300);
+check((await dState('#n5')) === 'revealed' && diario.url() === urlBefore, '"Ver" en una tarjeta-link la muestra sin abrir la nota');
+
+// 🚫 desde la esquina y «Deshacer»
+await diario.locator('#n3 .ab-rage').click();
+check((await dState('#n3')) === 'hidden', '🚫 en la esquina oculta la tarjeta');
+const ex3 = await until(async () => (await msg({ type: 'examples' })).find((e) => e.site === 'diario.example'));
+check(ex3?.label === 1 && /Pronóstico extendido/.test(ex3.text), `la marca guarda el sitio: ${JSON.stringify({ site: ex3?.site, label: ex3?.label })}`);
+await diario.locator('#n3 .ab-overlay button', { hasText: 'Deshacer' }).click();
+check((await waitD('#n3', ['shown'])) === 'shown', '"Deshacer" la vuelve a mostrar');
+
+// Un foro con comentarios anidados
+await setSettings({ sites: { ...(await getSettings()).sites, 'foro.example': true } });
+const foro = await newPage('https://foro.example/hilo/1', 'foro');
+const waitF = waitIn(foro);
+check((await waitF('#c2', ['hidden'])) === 'hidden', 'comentario con ragebait (c2) queda oculto');
+for (const id of ['c1', 'c4', 'c5']) check((await waitF(`#${id}`, ['shown'])) === 'shown', `comentario normal (${id}) se muestra`);
+check((await waitF('#c3', ['shown'])) === 'shown', 'la respuesta anidada (c3) es su propio item');
+const rc1 = await rowOf(await idIn(foro, '#c1'));
+const rc2 = await rowOf(await idIn(foro, '#c2'));
+check(rc2?.kind === 'comment' && rc2.author === 'u/troll99' && /parásitos/.test(rc2.text) && !/troll99|hace 2 h|Responder|Bajá/.test(rc2.text),
+  `comentario: ${JSON.stringify({ kind: rc2?.kind, author: rc2?.author, text: rc2?.text })}`);
+check(rc1?.kind === 'comment' && !/parásitos|Bajá un cambio/.test(rc1?.text ?? ''), `el de arriba (c1) no se lleva el texto de sus respuestas: "${rc1?.text}"`);
+await foro.screenshot({ path: `${SHOTS}-8-foro.png`, fullPage: true });
+
+// «En todos los sitios»: corre en uno nuevo, pero no en los privados
+await setSettings({ allSites: true });
+const otro = await newPage('https://otro-diario.example/', 'otro');
+check((await until(async () => (await itemCount(otro)) >= 7)) === true, 'con «en todos los sitios» corre en un sitio nuevo');
+const mail = await newPage('https://mail.example.com/', 'mail');
+await mail.waitForTimeout(1200);
+check((await itemCount(mail)) === 0, 'pero no en los privados (mail.example.com)');
+({ pp, info } = await popupFor(mail));
+check(/privado/.test(info.note) && !info.on, `el popup explica por qué está apagado: "${info.note}"`);
+await pp.close();
+
+// Apagarlo desde el popup en un sitio: se limpia sin recargar
+({ pp, info } = await popupFor(diario));
+check(info.on, 'el popup muestra el sitio prendido');
+if (info.visible) await pp.locator('#siteOn').uncheck();
+else await setSettings({ sites: { ...(await getSettings()).sites, 'diario.example': false } });
+await pp.close();
+check((await until(async () => (await itemCount(diario)) === 0, 3000)) === true, 'apagarlo desde el popup lo saca de la página al instante');
+check((await getSettings()).sites?.['diario.example'] === false, 'y queda guardado como excepción');
+
+// ---------- elegir los posts a mano (como «bloquear elemento»), en un sitio donde no los encuentra ----------
+await ctx.route('https://videos.example/**', (route) => route.fulfill({ contentType: 'text/html', body: comentariosHtml }));
+await setSettings({ allSites: true });
+const videos = await newPage('https://videos.example/video/1', 'videos');
+await videos.waitForTimeout(1200);
+check((await itemCount(videos)) === 0, 'en un sitio estilo TikTok (comentarios sin links) el detector solo no encuentra nada');
+
+// Clic derecho sobre un comentario → «Antibait: elegir posts como este» (el menú lo manda el service worker)
+await videos.locator('#k3 p span').click({ button: 'right' });
+await videos.bringToFront();
+const videosTab = await sw.evaluate(() => chrome.tabs.query({ active: true }).then((t) => t[0]?.id));
+await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'pick', fromContextMenu: true }), videosTab);
+const pickPanel = videos.locator('.ab-pick-host .panel');
+await pickPanel.waitFor({ timeout: 5000 });
+const pickInfo = async () => ({
+  count: await pickPanel.locator('.count').innerText(),
+  preview: await pickPanel.locator('.preview').innerText(),
+  kind: await pickPanel.locator('.kind[aria-pressed="true"]').innerText(),
+  boxes: await videos.locator('.ab-pick-host .box').count(),
+});
+let pi = await pickInfo();
+check(/5 parecidos/.test(pi.count) && pi.boxes === 5 && /por dios/.test(pi.preview) && /usuarionoconcc|ana-ya/.test(pi.preview) && pi.kind === 'Comentarios',
+  `elige el comentario entero y resalta los 5 parecidos (${JSON.stringify(pi)})`);
+await videos.screenshot({ path: `${SHOTS}-10-elegir.png` });
+await pickPanel.locator('.smaller').click();
+await pickPanel.locator('.smaller').click();
+await pickPanel.locator('.smaller').click();
+pi = await pickInfo();
+check(/5 parecidos/.test(pi.count) && !/ana-ya/.test(pi.preview), `«Más chico» baja a una parte del comentario (${JSON.stringify(pi)})`);
+await pickPanel.locator('.bigger').click();
+await pickPanel.locator('.bigger').click();
+await pickPanel.locator('.bigger').click();
+// Tocar otra cosa de la página mientras se elige no hace nada en la página (no abre videos)
+await pickPanel.locator('.save').click();
+const rules = await until(async () => (await getSettings()).rules?.['videos.example']);
+check(rules?.length === 1 && /DivCommentItemContainer/.test(rules[0].selector) && !/1i7ohvi|eo72wou0/.test(rules[0].selector) && rules[0].kind === 'comment',
+  `guarda una regla sin los hashes del sitio: ${JSON.stringify(rules)}`);
+const waitV = waitIn(videos);
+check((await waitV('#k2', ['hidden'])) === 'hidden', 'con la regla, el comentario con ragebait (k2) queda oculto');
+for (const id of ['k1', 'k3', 'k4', 'k5']) check((await waitV(`#${id}`, ['shown'])) === 'shown', `comentario normal (${id}) se muestra`);
+const rk3 = await rowOf(await idIn(videos, '#k3'));
+check(rk3?.kind === 'comment' && rk3.text === 'por dios..no se entiende nada', `lee solo el comentario (sin usuario, fecha ni «Responder»): ${JSON.stringify({ kind: rk3?.kind, text: rk3?.text })}`);
+await videos.waitForTimeout(2800); // el panel se cierra solo
+check((await videos.locator('.ab-pick-host').count()) === 0, 'el panel se cierra después de guardar');
+await videos.screenshot({ path: `${SHOTS}-11-elegido.png` });
+
+// Desde el popup: sin clic derecho, pasás el mouse y hacés clic
+await setSettings({ rules: {} });
+check((await until(async () => (await itemCount(videos)) === 0, 3000)) === true, 'borrar la regla saca todo sin recargar');
+({ pp } = await popupFor(videos));
+await pp.locator('#pick').click().catch(() => {}); // el popup se cierra solo
+await videos.locator('.ab-pick-host .panel').waitFor({ timeout: 5000 });
+await videos.locator('#k5 p span').hover();
+await videos.locator('#k5 p span').click();
+pi = await pickInfo();
+check(/5 parecidos/.test(pi.count) && /Me encantó/.test(pi.preview), `desde el popup: pasar el mouse y hacer clic elige igual (${JSON.stringify(pi)})`);
+await pickPanel.locator('.cancel').click();
+check((await videos.locator('.ab-pick-host').count()) === 0 && (await getSettings()).rules?.['videos.example'] == null, '«Cancelar» cierra sin guardar nada');
+if (!pp.isClosed()) await pp.close();
+
+// ---------- portada de un diario grande: módulos en grilla, título fuera del link ----------
+await ctx.route('https://diario-grande.example/**', (route) => route.fulfill({ contentType: 'text/html', body: portadaHtml }));
+const portada = await newPage('https://diario-grande.example/', 'portada');
+const waitP = waitIn(portada);
+check((await waitP('#p2', ['hidden'])) === 'hidden', 'portada: la nota con ragebait (p2) queda oculta');
+check((await waitP('#p5', ['hidden'])) === 'hidden', 'el clickbait (p5) queda oculto aunque comparta la columna con otra nota');
+for (const id of ['p1', 'p3', 'p4', 'p6', 'p7', 'p8', 'p9', 'p10']) check((await waitP(`#${id}`, ['shown'])) === 'shown', `nota normal (${id}) se muestra`);
+const portadaItems = () => portada.evaluate(() => ({
+  items: document.querySelectorAll('main [data-ab-item]').length,
+  joined: [...document.querySelectorAll('[data-ab-item]')].filter((e) => e.querySelectorAll('h2').length > 1).length,
+  menu: document.querySelectorAll('.menu-lateral [data-ab-item]').length,
+}));
+let pl = await portadaItems();
+check(pl.items === 10 && pl.joined === 0 && pl.menu === 0, `una nota por item: ni la sección entera, ni dos notas juntas, ni el menú escondido (${JSON.stringify(pl)})`);
+const rp3 = await rowOf(await idIn(portada, '#p3'));
+check(rp3?.kind === 'headline' && /frente judicial/.test(rp3.text) && !/seconds|Press shift|Volume/.test(rp3.text), `no lee el texto del reproductor de video: ${JSON.stringify(rp3?.text)}`);
+await portada.screenshot({ path: `${SHOTS}-12-portada.png`, fullPage: true });
+
+// Elegir a mano desde una nota del último módulo (clic derecho cae en el link vacío que tapa la tarjeta)
+await portada.locator('#p8 h2').click({ button: 'right', force: true });
+await portada.bringToFront();
+const portadaTab = await sw.evaluate(() => chrome.tabs.query({ active: true }).then((t) => t[0]?.id));
+await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'pick', fromContextMenu: true }), portadaTab);
+const panelP = portada.locator('.ab-pick-host .panel');
+await panelP.waitFor({ timeout: 5000 });
+await portada.locator('.ab-pick-host .box').first().waitFor({ timeout: 5000 }).catch(() => {});
+const boxesP = await portada.locator('.ab-pick-host .box').count(); // solo los que están en pantalla
+const countP = await panelP.locator('.count').innerText();
+check(/\b(9|10) parecidos/.test(countP) && boxesP > 3, `el selector agarra las notas de los tres módulos, no solo las de uno (${countP}, ${boxesP} recuadros en pantalla)`);
+await portada.screenshot({ path: `${SHOTS}-13-portada-elegir.png` });
+await panelP.locator('.save').click();
+const rulesP = await until(async () => (await getSettings()).rules?.['diario-grande.example']);
+check(rulesP?.length === 1 && !/kTvwbk|bPHGbt|hYqzLm/.test(rulesP[0].selector), `la regla no usa las clases que cambian en cada módulo: ${JSON.stringify(rulesP)}`);
+await portada.waitForTimeout(1500);
+// (con la regla el item puede ser la celda que envuelve a la nota: se mira el item que la contiene)
+const itemStateP = (id) => portada.evaluate((id) => document.getElementById(id)?.closest('[data-ab-item]')?.dataset.abState ?? null, id);
+const waitItemP = async (id, want) => (await until(async () => (want === (await itemStateP(id)) ? want : null))) ?? itemStateP(id);
+const statesP = { p2: await waitItemP('p2', 'hidden'), p5: await waitItemP('p5', 'hidden'), p6: await waitItemP('p6', 'shown'), p8: await waitItemP('p8', 'shown') };
+check(statesP.p2 === 'hidden' && statesP.p5 === 'hidden' && statesP.p6 === 'shown' && statesP.p8 === 'shown',
+  `con la regla, las dos notas de una misma columna se juzgan por separado (${JSON.stringify(statesP)})`);
+pl = await portadaItems();
+check(pl.items === 10 && pl.joined === 0, `con la regla, también una nota por item (${JSON.stringify(pl)})`);
+
+await setSettings({ allSites: false, sites: {}, rules: {} });
+for (const pg of [diario, foro, otro, mail, videos, portada]) await pg.close();
+
 // Desactivar desde ajustes: todo vuelve a la normalidad
 await sw.evaluate(async () => {
   const { settings } = await chrome.storage.local.get('settings');
   await chrome.storage.local.set({ settings: { ...settings, enabled: false } });
 });
 await page.waitForTimeout(400);
-const left = await page.evaluate(() => document.querySelectorAll('[data-ab-state], .ab-ctrl, .ab-overlay, .ab-removed').length);
+const left = await page.evaluate(() => document.querySelectorAll('[data-ab-item], [data-ab-state], .ab-ctrl, .ab-overlay, .ab-removed, .ab-gone').length);
 check(left === 0, 'al desactivar, no queda nada de Antibait en la página');
 
 // Capturas de los ajustes y del popup

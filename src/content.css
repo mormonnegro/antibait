@@ -1,36 +1,133 @@
-article[data-ab-state] {
+/* Antibait en las páginas. Todo va con prefijo ab- o atributos data-ab-*, para no pisar los
+   estilos del sitio. Los items (posts, comentarios, titulares) tienen data-ab-item, su estado
+   en data-ab-state (pending | shown | hidden | revealed) y data-ab-mode:
+   - children: se ocultan/difuminan todos los hijos del item menos el aviso
+   - nodes: solo las partes marcadas con data-ab-hide / data-ab-blur (comentarios) */
+
+article[data-ab-item] {
+  position: relative;
+}
+.ab-rel {
   position: relative;
 }
 
 /* Mientras se clasifica: difuminado */
-article[data-ab-state='pending'] > :not(.ab-overlay) {
+[data-ab-item][data-ab-mode='children'][data-ab-state='pending'] > :not(.ab-overlay),
+[data-ab-blur] {
   filter: blur(7px);
   transition: filter 0.15s ease;
 }
 
-/* Ocultado: solo queda la barra de Antibait */
-article[data-ab-state='hidden'] > :not(.ab-overlay) {
+/* Ocultado: solo queda el aviso de Antibait */
+[data-ab-item][data-ab-mode='children'][data-ab-state='hidden']:not([data-ab-cover]) > :not(.ab-overlay),
+[data-ab-hide] {
   display: none !important;
 }
 
-.ab-overlay {
+/* Tarjetas en fila (flex o grilla): el contenido sigue ocupando su lugar, invisible, y el aviso
+   lo tapa entero. Así la tarjeta no cambia de tamaño y la fila no se desarma. */
+[data-ab-item][data-ab-cover][data-ab-state='hidden'] > :not(.ab-overlay) {
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
+[data-ab-item][data-ab-cover][data-ab-state='hidden'] > .ab-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: auto;
+  height: auto;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(127, 127, 127, 0.2);
+  border-radius: 8px;
+}
+[data-ab-cover][data-ab-state='hidden'] .ab-reason {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+[data-ab-cover][data-ab-state='hidden'] .ab-ov-actions {
+  flex-wrap: wrap;
+}
+/* «Ver» en una tarjeta o en un item con sus partes en fila: el aviso flota arriba a la izquierda,
+   chiquito, para no correr ni aplastar nada */
+[data-ab-item][data-ab-float][data-ab-state='revealed'] > .ab-overlay {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 50;
+  width: auto;
+  max-width: calc(100% - 12px);
+  padding: 3px;
+  gap: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(15, 20, 25, 0.82);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+[data-ab-float][data-ab-state='revealed'] .ab-ov-text,
+[data-ab-float][data-ab-state='revealed'] .ab-ov-actions > .ab-link:not(.ab-toggle) {
+  display: none; /* «No era bait» está en el 👍 de la esquina */
+}
+[data-ab-float][data-ab-state='revealed'] .ab-ov-actions::before {
+  content: '🚫';
+  align-self: center;
+  padding: 0 4px 0 6px;
+  font-size: 13px;
+}
+[data-ab-float][data-ab-state='revealed'] .ab-link {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+/* Tarjetas bajitas: una sola fila, sin el detalle */
+[data-ab-item][data-ab-cover='short'][data-ab-state='hidden'] > .ab-overlay {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+}
+[data-ab-cover='short'][data-ab-state='hidden'] .ab-reason {
   display: none;
 }
-article[data-ab-state='hidden'] > .ab-overlay,
-article[data-ab-state='revealed'] > .ab-overlay {
-  display: flex;
+
+/* El aviso «Ocultado» (solo existe mientras el item está oculto o lo abriste con «Ver»).
+   El display va con !important: si la página tuviera su propia regla para .ab-overlay (la demo de
+   la landing la tenía), el post quedaría oculto sin forma de volver a verlo. */
+.ab-overlay {
+  display: flex !important;
+  box-sizing: border-box;
+  width: 100%;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin: 0;
   padding: 10px 16px;
   font: 13px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-style: normal;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  text-decoration: none;
   color: #536471;
   background: rgba(127, 127, 127, 0.08);
+  border: 0;
   border-bottom: 1px solid rgba(127, 127, 127, 0.18);
+  border-radius: 0;
   cursor: default;
+  grid-column: 1 / -1; /* si el item es una grilla, que ocupe todas las columnas */
 }
-.ab-dark article[data-ab-state] > .ab-overlay {
+.ab-dark .ab-overlay {
   color: #8b98a5;
+}
+[data-ab-mode='nodes'] .ab-overlay {
+  border: 1px solid rgba(127, 127, 127, 0.18);
+  border-radius: 8px;
+  margin: 4px 0;
 }
 .ab-ov-text {
   display: flex;
@@ -54,15 +151,28 @@ article[data-ab-state='revealed'] > .ab-overlay {
   gap: 4px;
   flex-shrink: 0;
 }
+.ab-link,
+.ab-btn,
+.ab-toast-btn {
+  box-sizing: border-box;
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  box-shadow: none;
+  text-transform: none;
+  letter-spacing: normal;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1;
+}
 .ab-link {
   background: none;
   border: 1px solid rgba(127, 127, 127, 0.35);
   border-radius: 999px;
-  padding: 3px 10px;
-  font: inherit;
+  padding: 4px 10px;
   font-size: 12px;
   color: inherit;
   cursor: pointer;
+  white-space: nowrap;
 }
 .ab-link:hover {
   background: rgba(29, 155, 240, 0.12);
@@ -70,7 +180,7 @@ article[data-ab-state='revealed'] > .ab-overlay {
   border-color: #1d9bf0;
 }
 
-/* Botones 🚫 / 👍 en la barra de acciones del tweet */
+/* Botones 🚫 / 👍 */
 .ab-ctrl {
   display: flex;
   align-items: center;
@@ -79,7 +189,7 @@ article[data-ab-state='revealed'] > .ab-overlay {
   opacity: 0.35;
   transition: opacity 0.15s ease;
 }
-article:hover .ab-ctrl,
+[data-ab-item]:hover .ab-ctrl,
 .ab-ctrl:focus-within {
   opacity: 1;
 }
@@ -89,14 +199,44 @@ article:hover .ab-ctrl,
   bottom: 8px;
   z-index: 2;
 }
+/* En la esquina de una tarjeta (YouTube, diarios, posts de Reddit): aparecen al pasar el mouse */
+.ab-ctrl.ab-corner {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 50;
+  margin: 0;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(15, 20, 25, 0.78);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+}
+.ab-ctrl.ab-corner.ab-bottom {
+  top: auto;
+  bottom: 8px;
+}
+[data-ab-item]:hover > .ab-ctrl.ab-corner,
+.ab-ctrl.ab-corner:focus-within,
+.ab-ctrl.ab-corner:has(.ab-active) {
+  opacity: 1;
+}
+.ab-corner .ab-btn {
+  filter: none;
+  width: 28px;
+  height: 28px;
+}
+.ab-corner .ab-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
 .ab-btn {
   width: 30px;
   height: 30px;
+  padding: 0;
   border: none;
   border-radius: 999px;
   background: transparent;
   font-size: 15px;
-  line-height: 1;
   cursor: pointer;
   filter: grayscale(1);
 }
@@ -108,7 +248,11 @@ article:hover .ab-ctrl,
   filter: none;
   background: rgba(29, 155, 240, 0.15);
 }
+.ab-corner .ab-btn.ab-active {
+  background: rgba(29, 155, 240, 0.45);
+}
 
+/* Aviso flotante */
 .ab-toast {
   position: fixed;
   left: 50%;
@@ -121,6 +265,7 @@ article:hover .ab-ctrl,
   background: #1d9bf0;
   color: #fff;
   font: 14px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  text-align: left;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
   opacity: 0;
   pointer-events: none;
@@ -129,9 +274,28 @@ article:hover .ab-ctrl,
 .ab-toast.ab-toast-show {
   opacity: 1;
   transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+.ab-toast-btn {
+  margin-left: 12px;
+  padding: 4px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ab-toast-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
 }
 
-/* Modo "desaparecer": la celda queda en 1px invisible (con 0 la lista de X deja el hueco) */
+/* «Ocultar por completo» */
+.ab-gone {
+  display: none !important;
+}
+/* En la lista virtualizada de X la celda queda en 1 px invisible (con 0 o display:none deja el hueco) */
 .ab-removed {
   height: 1px !important;
   min-height: 0 !important;
@@ -142,22 +306,4 @@ article:hover .ab-ctrl,
 }
 .ab-removed > * {
   visibility: hidden !important;
-}
-
-.ab-toast.ab-toast-show {
-  pointer-events: auto;
-}
-.ab-toast-btn {
-  margin-left: 12px;
-  padding: 3px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-radius: 999px;
-  background: transparent;
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ab-toast-btn:hover {
-  background: rgba(255, 255, 255, 0.15);
 }

@@ -20,7 +20,7 @@ const common = { bundle: true, target: 'chrome116', platform: 'browser', logLeve
 const builds = [
   { ...common, entryPoints: ['src/background.js'], outfile: `${out}/background.js`, format: 'esm' },
   { ...common, entryPoints: ['src/offscreen.js'], outfile: `${out}/offscreen.js`, format: 'esm', minify: true },
-  { ...common, entryPoints: ['src/content.js'], outfile: `${out}/content.js`, format: 'iife' },
+  { ...common, entryPoints: ['src/content/index.js'], outfile: `${out}/content.js`, format: 'iife' },
   { ...common, entryPoints: ['src/options.js'], outfile: `${out}/options.js`, format: 'esm' },
   { ...common, entryPoints: ['src/popup.js'], outfile: `${out}/popup.js`, format: 'esm' },
   { ...common, entryPoints: ['src/dashboard.js'], outfile: `${out}/dashboard.js`, format: 'esm' },

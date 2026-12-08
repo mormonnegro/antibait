@@ -2,7 +2,7 @@
 // (embeddings de lo que marcaste) y una regresión logística que aprende de tus marcas.
 // Todo es puro (sin APIs de Chrome) para poder testearlo con node.
 
-export const JEV_KEYS = ['anger', 'contempt', 'badFaith', 'bait', 'custom'];
+export const JEV_KEYS = ['anger', 'contempt', 'badFaith', 'bait', 'clickbait', 'custom'];
 export const FEATURE_NAMES = [...JEV_KEYS, 'knnPos', 'knnNeg', 'dir'];
 
 // Similitud a partir de la cual un tweet se considera "casi el mismo" que uno marcado
@@ -31,7 +31,9 @@ const sigmoid = (z) => 1 / (1 + Math.exp(-z));
 export function jevPrior(jev) {
   if (!jev) return null;
   const manip = Math.max(jev.contempt ?? 0, jev.badFaith ?? 0, jev.bait ?? 0);
-  const base = 0.5 * (jev.anger ?? 0) + 0.5 * manip;
+  let base = 0.5 * (jev.anger ?? 0) + 0.5 * manip;
+  // Clickbait (titulares y posts fuera de X): solo, sin bronca, también es bait.
+  if (jev.clickbait != null) base = Math.max(base, 0.9 * jev.clickbait);
   return jev.custom == null ? base : Math.max(base, jev.custom);
 }
 
@@ -200,8 +202,16 @@ const JEV_LABELS = {
   contempt: 'desprecio/insulto',
   badFaith: 'mala fe',
   bait: 'cebo de interacción',
+  clickbait: 'clickbait',
   custom: 'tu definición',
 };
+
+// ¿Es más clickbait o más ragebait? Para el texto del aviso ("probable clickbait de…").
+export function baitType(jev) {
+  if (!jev || jev.clickbait == null) return 'ragebait';
+  const rage = 0.5 * (jev.anger ?? 0) + 0.5 * Math.max(jev.contempt ?? 0, jev.badFaith ?? 0, jev.bait ?? 0);
+  return 0.9 * jev.clickbait > rage ? 'clickbait' : 'ragebait';
+}
 
 export function explain({ jev, pLr, w, nearDup }) {
   const parts = [];

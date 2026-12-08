@@ -14,6 +14,46 @@ export const QUESTIONS = {
   bait: 'Is `tweet` written mainly to bait angry replies, quote-tweets or dunks, rather than to inform or share something?',
 };
 
+// Fuera de X el contenido es de otro tipo: un post de un foro, un comentario o un titular
+// (diarios, blogs, títulos de video). Las preguntas son las mismas adaptadas, y a los
+// titulares y posts se les suma la de clickbait. Los tweets siguen con las de siempre
+// (así no se invalida lo que ya está en caché).
+const CLICKBAIT = (n) =>
+  `Does \`${n}\` withhold or exaggerate key information to make people click (a curiosity gap, a teaser, or a sensational promise the content probably does not keep)?`;
+export const KINDS = {
+  tweet: { noun: 'tweet', questions: QUESTIONS },
+  post: {
+    noun: 'post',
+    questions: {
+      anger: 'Is `post` written to provoke anger or outrage in the people who read it?',
+      contempt: 'Does `post` insult, mock or demean a person or a group of people?',
+      badFaith: 'Does `post` caricature or misrepresent the people it criticizes, instead of engaging with what they actually think or did?',
+      bait: 'Is `post` written mainly to bait angry replies or pile-ons, rather than to inform or share something?',
+      clickbait: CLICKBAIT('post'),
+    },
+  },
+  comment: {
+    noun: 'comment',
+    questions: {
+      anger: 'Is `comment` written to provoke anger or outrage in the people who read it?',
+      contempt: 'Does `comment` insult, mock or demean a person or a group of people?',
+      badFaith: 'Does `comment` caricature or misrepresent the people it criticizes, instead of engaging with what they actually think or did?',
+      bait: 'Is `comment` written mainly to bait angry replies, rather than to add something to the conversation?',
+    },
+  },
+  headline: {
+    noun: 'headline',
+    questions: {
+      anger: 'Is `headline` written to provoke anger or outrage in the people who read it?',
+      contempt: 'Does `headline` insult, mock or demean a person or a group of people?',
+      badFaith: 'Does `headline` caricature or misrepresent the people it is about, instead of describing what they actually think or did?',
+      bait: 'Is `headline` written mainly to make people angry enough to click, share or comment, rather than to inform?',
+      clickbait: CLICKBAIT('headline'),
+    },
+  },
+};
+const kindOf = (k) => KINDS[k] ?? KINDS.tweet;
+
 // Para el panel: de qué habla y a quién ataca (preguntas de opción, en la misma consulta).
 export const TOPICS = {
   politica: 'Politics, government, elections, politicians or political parties',
@@ -37,24 +77,27 @@ export const TARGETS = {
 };
 const SCHEMA = 'v2'; // subir si cambian las preguntas: invalida el caché de respuestas
 
-export function buildRequest(text, { model = 'jev-latest', definition = '' } = {}) {
+export function buildRequest(text, { model = 'jev-latest', definition = '', kind = 'tweet' } = {}) {
+  const { noun, questions: qs } = kindOf(kind);
   const questions = {};
-  for (const [k, instructions] of Object.entries(QUESTIONS)) questions[k] = { type: 'noul', instructions };
-  questions.topic = { type: 'choice', instructions: 'What is `tweet` mainly about?', criteria: TOPICS };
-  questions.target = { type: 'choice', instructions: 'Who, if anyone, does `tweet` attack, mock or blame?', criteria: TARGETS };
+  for (const [k, instructions] of Object.entries(qs)) questions[k] = { type: 'noul', instructions };
+  questions.topic = { type: 'choice', instructions: `What is \`${noun}\` mainly about?`, criteria: TOPICS };
+  questions.target = { type: 'choice', instructions: `Who, if anyone, does \`${noun}\` attack, mock or blame?`, criteria: TARGETS };
   const def = definition.trim();
   if (def) {
     questions.custom = {
       type: 'noul',
-      instructions: `Does \`tweet\` fit this description of content the reader never wants to see: "${def}"?`,
+      instructions: `Does \`${noun}\` fit this description of content the reader never wants to see: "${def}"?`,
     };
   }
-  return { model, state: { tweet: text }, questions };
+  return { model, state: { [noun]: text }, questions };
 }
 
-// Firma de la configuración: si cambia el modelo o tu definición, hay que volver a preguntar.
-export function jevSignature({ model = 'jev-latest', definition = '' } = {}) {
-  return `${SCHEMA}|${model}|${definition.trim()}`;
+// Firma de la configuración: si cambia el modelo, tu definición o el tipo de contenido,
+// hay que volver a preguntar. Los tweets conservan la firma de antes.
+export function jevSignature({ model = 'jev-latest', definition = '', kind = 'tweet' } = {}) {
+  const base = `${SCHEMA}|${model}|${definition.trim()}`;
+  return KINDS[kind] && kind !== 'tweet' ? `${base}|${kind}` : base;
 }
 
 export function parseAnswers(json) {

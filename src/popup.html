@@ -7,7 +7,13 @@
   <body class="popup">
     <h1>🚫 Antibait</h1>
     <label class="row"><input type="checkbox" id="enabled" /> Filtro activado</label>
-    <label class="row" title="Lo que el filtro agarre desaparece del feed sin dejar el aviso de «Ocultado». Lo podés ver en el panel."><input type="checkbox" id="hideCompletely" /> Ocultar por completo (sin aviso)</label>
+    <label class="row" title="Lo que el filtro agarre desaparece de la página sin dejar el aviso de «Ocultado». Lo podés ver en el panel."><input type="checkbox" id="hideCompletely" /> Ocultar por completo (sin aviso)</label>
+    <div class="site" id="site" hidden>
+      <label class="row"><input type="checkbox" id="siteOn" /> <span>En <b id="siteName"></b></span></label>
+      <small id="siteNote"></small>
+      <button id="pick" type="button" title="Como «bloquear elemento»: tocás un post y Antibait aprende cuáles son los posts en este sitio">🎯 Elegir los posts de esta página</button>
+      <small id="siteRules" hidden></small>
+    </div>
     <div class="stats" id="stats"></div>
     <p class="muted" id="hint"></p>
     <button id="dashboard" class="primary">📊 Ver panel</button>

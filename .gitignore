@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.zip
 .env.local
+site/public/*.zip
+site/.wrangler/

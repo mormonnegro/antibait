@@ -197,3 +197,41 @@ button.primary:hover {
   justify-content: space-between;
   gap: 12px;
 }
+.popup .site {
+  margin: 10px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.popup .site .row {
+  margin: 0;
+}
+.popup .site b {
+  overflow-wrap: anywhere;
+}
+.sites {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+}
+.sites li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.sites .host {
+  flex: 1;
+}
+.sites .x {
+  padding: 2px 8px;
+  font-weight: 400;
+}
+.popup .site #pick {
+  margin-top: 8px;
+  font-weight: 600;
+}
+.popup .site #siteRules {
+  margin-top: 6px;
+}

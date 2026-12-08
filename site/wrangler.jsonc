@@ -1,0 +1,15 @@
+// Landing de Antibait: Worker solo con archivos estáticos, en antibait.mormon.garden.
+// Publicar: npm run landing   (arma el .zip, las capturas y sube con wrangler)
+{
+  "name": "antibait",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  },
+  // Sin URL *.workers.dev ni previews: solo el dominio propio
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "antibait.mormon.garden", "custom_domain": true }]
+}

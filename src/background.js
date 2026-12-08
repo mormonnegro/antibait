@@ -3,7 +3,7 @@
 
 import * as db from './lib/db.js';
 import { classifyWithJev, jevSignature, listModels, PRICE_PER_M_INPUT } from './lib/jev.js';
-import { jevPrior, scoreTweet, trainBrain } from './lib/scorer.js';
+import { baitType, jevPrior, scoreTweet, trainBrain } from './lib/scorer.js';
 import { getSettings } from './lib/settings.js';
 
 const IMPLICIT_POOL = 300; // tweets vistos sin marcar que se usan como "no ragebait" (peso bajo)
@@ -106,7 +106,8 @@ function features(tweet, settings) {
 }
 
 async function computeFeatures(tweet, settings) {
-  const sig = jevSignature(settings);
+  const kind = tweet.kind ?? 'tweet';
+  const sig = jevSignature({ ...settings, kind });
   const wantJev = settings.useJev && !!settings.apiKey;
   let row = await db.get('tweets', tweet.id);
   if (row && row.text !== tweet.text) row = null;
@@ -120,13 +121,18 @@ async function computeFeatures(tweet, settings) {
   const embP = needEmb ? embed(tweet.text) : Promise.resolve(row.emb);
   const [embRes, jevRes] = await Promise.allSettled([
     withTimeout(embP, EMBED_WAIT_MS),
-    needJev ? jevLimited(() => classifyWithJev(tweet.text, settings)) : Promise.resolve(null),
+    needJev ? jevLimited(() => classifyWithJev(tweet.text, { ...settings, kind })) : Promise.resolve(null),
   ]);
 
   const next = {
+    ...(row ?? {}),
     id: tweet.id,
     text: tweet.text,
     author: tweet.author ?? '',
+    kind,
+    site: tweet.site ?? 'x.com',
+    url: tweet.url ?? row?.url ?? null,
+    authorUrl: tweet.authorUrl ?? row?.authorUrl ?? null,
     ts: row?.ts ?? Date.now(),
     emb: embRes.status === 'fulfilled' ? embRes.value : null,
     jev: row?.jev ?? null,
@@ -212,7 +218,9 @@ async function classify({ tweet }) {
   }
 
   const row = await features(tweet, settings);
-  const r = scoreTweet(row, await getBrain(), settings.threshold);
+  // Con «ocultar clickbait» apagado, el clickbait no cuenta para decidir (igual se guarda).
+  const jev = row.jev && !settings.blockClickbait ? { ...row.jev, clickbait: undefined } : row.jev;
+  const r = scoreTweet({ ...row, jev }, await getBrain(), settings.threshold);
   // Contar cada tweet una sola vez aunque X lo vuelva a renderizar
   if (!row.counted || (r.hide && !row.countedHidden)) {
     bump({ classified: row.counted ? 0 : 1, hidden: r.hide && !row.countedHidden ? 1 : 0 });
@@ -234,6 +242,7 @@ async function classify({ tweet }) {
   return {
     hide: r.hide,
     p: r.p,
+    what: baitType(jev),
     reason: r.reason,
     prior: r.prior,
     pLr: r.pLr,
@@ -259,6 +268,8 @@ async function label({ tweet, label: which }) {
     id: tweet.id,
     text: tweet.text,
     author: tweet.author ?? '',
+    site: tweet.site ?? 'x.com',
+    url: tweet.url ?? null,
     emb: row.emb,
     jev: row.jev,
     label: which === 'rage' ? 1 : 0,
@@ -310,7 +321,7 @@ async function listExamples() {
   const all = await db.getAll('examples');
   return all
     .sort((a, b) => b.ts - a.ts)
-    .map(({ id, text, author, label: l, ts, jev }) => ({ id, text, author, label: l, ts, prior: jevPrior(jev) }));
+    .map(({ id, text, author, site, label: l, ts, jev }) => ({ id, text, author, site: site ?? 'x.com', label: l, ts, prior: jevPrior(jev) }));
 }
 
 async function exportData() {
@@ -389,4 +400,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === 'install') chrome.runtime.openOptionsPage();
+  // Clic derecho → elegir a mano qué es un post en esta página (como «bloquear elemento»)
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: 'ab-pick',
+      title: 'Antibait: elegir posts como este',
+      contexts: ['all'],
+      documentUrlPatterns: ['http://*/*', 'https://*/*'],
+    });
+  });
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== 'ab-pick' || tab?.id == null) return;
+  chrome.tabs.sendMessage(tab.id, { type: 'pick', fromContextMenu: true }, { frameId: info.frameId ?? 0 }).catch(() => {});
 });
